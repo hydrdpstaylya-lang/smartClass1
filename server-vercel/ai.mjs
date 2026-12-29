@@ -1,4 +1,4 @@
-import {aiProvider} from '../server/ai-provider.mjs';
+import {aiProvider,availableAIProviders} from '../server/ai-provider.mjs';
 import {validateAI} from '../server/security.mjs';
 import {ApiError,secretMatch,requireUser,input,send} from './db.mjs';
 import {validateSpec,examRequest,parseExam,EXAM_SYSTEM} from '../server/teacher-exams.mjs';
@@ -6,8 +6,9 @@ const tutor=`تو رایوا، دستیار آموزشی فارسی‌زبان S
 const limiter=new Map();
 function limit(req){const ip=String(req.headers['x-forwarded-for']||'').split(',')[0].trim()||'unknown',now=Date.now(),v=limiter.get(ip)||{n:0,until:now+60000};if(now>v.until){v.n=0;v.until=now+60000}if(++v.n>12)throw new ApiError(429,'کمی بعد دوباره امتحان کن.');if(limiter.size>1000)limiter.delete(limiter.keys().next().value);limiter.set(ip,v)}
 export function status(){const p=aiProvider(process.env);return{ai:p.configured&&p.id!=='ollama',model:p.configured?p.model:'',provider:p.label,db:!!(process.env.SUPABASE_URL&&process.env.SUPABASE_SERVICE_ROLE_KEY)}}
-export async function callAI(body,exam=false){
- const ai=aiProvider(process.env);if(!ai.configured||ai.id==='ollama')throw new ApiError(503,ai.id==='ollama'?'مدل محلی Ollama روی Vercel اجرا نمی‌شود. از Claude، Cloudflare یا ارائه‌دهنده ابری استفاده کن.':ai.error||'کلید سرویس AI در Vercel تنظیم نشده است.');
+export async function callAI(body,exam=false,providerId){
+ if(providerId&&!availableAIProviders(process.env).some(p=>p.id===providerId))throw new ApiError(400,'این مدل در سرور SmartClass فعال یا پیکربندی نشده است.');
+ const ai=aiProvider(providerId?{...process.env,AI_PROVIDER:providerId}:process.env);if(!ai.configured||ai.id==='ollama')throw new ApiError(503,ai.id==='ollama'?'مدل محلی Ollama روی Vercel اجرا نمی‌شود. از Claude، Cloudflare یا ارائه‌دهنده ابری استفاده کن.':ai.error||'کلید سرویس AI در Vercel تنظیم نشده است.');
  const {messages,file,mode}=validateAI(body);const cf=ai.id==='cloudflare',claude=ai.id==='anthropic',chat=ai.style==='chat';if(file&&((cf&&file.type==='application/pdf')||(!cf&&!claude&&(chat||ai.id==='ollama'))))throw new ApiError(400,cf?'مدل تصویری فعلی فقط عکس‌های PNG، JPEG و WebP را می‌پذیرد.':'این مدل فعلاً فایل تصویری نمی‌پذیرد.');
  const sys=exam?EXAM_SYSTEM:tutor+'\\nحالت: '+mode;
  const conversations=[{role:'system',content:sys},...messages];
@@ -34,8 +35,57 @@ export async function callAI(body,exam=false){
  if(typeof answer!=='string'||!answer.trim())throw new ApiError(502,'مدل پاسخ متنی نداد. مدل یا سهمیه API را بررسی کن.');
  return{text:answer,model:ai.model,provider:ai.label};
 }
-export async function aiRoute(req,res,path){limit(req);let exam=path==='/teacher-exams/generate';if(exam)await requireUser(req,['teacher','admin']);else{
- const code=req.headers['x-ai-code']||'';if(!process.env.AI_ACCESS_CODE||process.env.AI_ACCESS_CODE.length<12||!secretMatch(code,process.env.AI_ACCESS_CODE)){try{await requireUser(req)}catch{throw new ApiError(401,'برای رایوا باید وارد حساب شوی یا کد دسترسی هوش مصنوعی را وارد کنی.')}}}
- const b=await input(req,5_500_000);let spec;if(exam){spec=validateSpec(b)}
- const out=await callAI(exam?examRequest(spec):b,exam);if(exam)return send(res,200,{exam:parseExam(out.text,spec),model:out.model,provider:out.provider});return send(res,200,out)
+async function requireAIAccess(req){
+ const code=req.headers['x-ai-code']||'';
+ if(process.env.AI_ACCESS_CODE&&process.env.AI_ACCESS_CODE.length>=12&&secretMatch(code,process.env.AI_ACCESS_CODE))return;
+ try{await requireUser(req)}catch{throw new ApiError(401,'برای استفاده از رایوا ابتدا وارد حساب شو یا کد دسترسی معتبر را وارد کن.');}
+}
+export function aiModelsRoute(req,res){
+ const models=availableAIProviders(process.env);
+ const configured=String(process.env.AI_PROVIDER||'').trim().toLowerCase();
+ return send(res,200,{models,active:models.some(m=>m.id===configured)?configured:(models[0]?.id||'')});
+}
+function xmlEscape(value){return String(value).replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');}
+export async function speechRoute(req,res){
+ limit(req);
+ await requireAIAccess(req);
+ const key=String(process.env.AZURE_SPEECH_KEY||'').trim();
+ const region=String(process.env.AZURE_SPEECH_REGION||'').trim().toLowerCase();
+ if(!key||!/^[a-z0-9-]{2,40}$/.test(region))throw new ApiError(503,'صدای فارسی آنلاین هنوز به سرور وصل نشده است. کلید و منطقهٔ Azure Speech باید توسط مدیر سایت در تنظیمات امن سرور ثبت شوند.');
+ const body=await input(req,26000);
+ const spoken=typeof body.text==='string'?body.text.trim():'';
+ if(!spoken||spoken.length>12000)throw new ApiError(400,'متن صوت باید بین ۱ تا ۱۲۰۰۰ نویسه باشد.');
+ const voices={'dilara':'fa-IR-DilaraNeural','farid':'fa-IR-FaridNeural'};
+ const voice=voices[String(body.voice||'dilara')];
+ if(!voice)throw new ApiError(400,'صدای انتخاب‌شده پشتیبانی نمی‌شود.');
+ const ssml='<speak version="1.0" xml:lang="fa-IR"><voice name="'+voice+'">'+xmlEscape(spoken)+'</voice></speak>';
+ let response;
+ try{
+  response=await fetch('https://'+region+'.tts.speech.microsoft.com/cognitiveservices/v1',{
+   method:'POST',
+   headers:{'Ocp-Apim-Subscription-Key':key,'Content-Type':'application/ssml+xml','X-Microsoft-OutputFormat':'audio-24khz-48kbitrate-mono-mp3','User-Agent':'SmartClass'},
+   body:ssml,
+   redirect:'error',
+   signal:AbortSignal.timeout(45000)
+  });
+ }catch{throw new ApiError(503,'ارتباط با سرویس صدای فارسی برقرار نشد. اتصال و منطقهٔ سرویس را بررسی کن.');}
+ if(!response.ok)throw new ApiError(response.status===429?429:response.status===401?503:502,response.status===429?'سهمیه یا محدودیت درخواست صدای آنلاین تکمیل شده است.':response.status===401?'کلید یا منطقهٔ Azure Speech معتبر نیست.':'سرویس صدای آنلاین نتوانست صوت را بسازد.');
+ const audio=Buffer.from(await response.arrayBuffer());
+ if(audio.length<100||audio.length>8*1024*1024)throw new ApiError(502,'فایل صوتی دریافت‌شده معتبر نیست.');
+ res.setHeader('Cache-Control','no-store');
+ res.setHeader('X-Content-Type-Options','nosniff');
+ res.setHeader('Content-Type','audio/mpeg');
+ res.setHeader('Content-Length',String(audio.length));
+ res.statusCode=200;
+ res.end(audio);
+}
+export async function aiRoute(req,res,path){
+ limit(req);
+ let exam=path==='/teacher-exams/generate';
+ if(exam)await requireUser(req,['teacher','admin']);else await requireAIAccess(req);
+ const b=await input(req,5_500_000);
+ let spec;if(exam)spec=validateSpec(b);
+ const out=await callAI(exam?examRequest(spec):b,exam,exam?undefined:b.provider);
+ if(exam)return send(res,200,{exam:parseExam(out.text,spec),model:out.model,provider:out.provider});
+ return send(res,200,out);
 }
