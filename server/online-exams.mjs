@@ -200,6 +200,13 @@ export function onlineExams(db) {
           correctIndex: q.type === 'choice' ? q.correctIndex : null,
           correctValue: q.type === 'boolean' ? q.correctValue : null,
           expectedAnswer: q.type === 'short' || q.type === 'fill' ? q.answer : null,
+          isCorrect: q.type === 'choice'
+            ? answers[String(index)]?.choiceId === q.correctIndex
+            : q.type === 'boolean'
+              ? answers[String(index)] === q.correctValue
+              : q.type === 'fill'
+                ? !!answers[String(index)] && normalizeFillAnswer(answers[String(index)]) === normalizeFillAnswer(q.answer)
+                : null,
           manualScore: Object.hasOwn(manualScores, String(index)) ? manualScores[String(index)] : null,
           explanation: q.explanation || ''
         }));
