@@ -12,7 +12,9 @@ const state = {
   timer: null,
   saveTimer: null,
   saving: false,
-  saveQueued: false
+  saveQueued: false,
+  monitorInterval: null,
+  wasOffline: false
 };
 const storageKey = code => 'smartclass.online-exam.' + code;
 
@@ -37,6 +39,47 @@ async function api(path, options = {}) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || 'ارتباط با سرور برقرار نشد.');
   return data;
+}
+async function reportActivity(eventType) {
+  if (!state.attemptToken || state.submitting) return;
+  try {
+    await api('/api/exams/' + state.code + '/event', {
+      method: 'POST',
+      token: state.attemptToken,
+      body: {eventType}
+    });
+  } catch {
+    // Monitoring is best-effort; it must never block saving answers or submitting.
+  }
+}
+function startMonitoring() {
+  stopMonitoring();
+  state.wasOffline = !navigator.onLine;
+  state.monitorInterval = setInterval(() => {
+    if (navigator.onLine && document.visibilityState === 'visible') void reportActivity('heartbeat');
+  }, 25000);
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  window.addEventListener('offline', onNetworkOffline);
+  window.addEventListener('online', onNetworkOnline);
+}
+function stopMonitoring() {
+  if (state.monitorInterval) clearInterval(state.monitorInterval);
+  state.monitorInterval = null;
+  document.removeEventListener('visibilitychange', onVisibilityChange);
+  window.removeEventListener('offline', onNetworkOffline);
+  window.removeEventListener('online', onNetworkOnline);
+}
+function onVisibilityChange() {
+  if (document.visibilityState === 'hidden') void reportActivity('visibility_hidden');
+}
+function onNetworkOffline() {
+  state.wasOffline = true;
+}
+async function onNetworkOnline() {
+  if (!state.wasOffline) return;
+  state.wasOffline = false;
+  await reportActivity('offline');
+  await reportActivity('online');
 }
 function normalizedCode(value) {
   return String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
@@ -314,6 +357,7 @@ async function saveAnswersToServer() {
 }
 function showExam() {
   $('join-card').hidden = true;
+  startMonitoring();
   $('exam-panel').hidden = false;
   $('result-panel').hidden = true;
   $('active-title').textContent = state.exam.title;
@@ -384,6 +428,7 @@ function startClock() {
 }
 function showResult(result, showResults) {
   clearInterval(state.timer);
+  stopMonitoring();
   $('exam-panel').hidden = true;
   $('join-card').hidden = true;
   $('result-panel').hidden = false;
