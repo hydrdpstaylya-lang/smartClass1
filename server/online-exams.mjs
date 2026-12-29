@@ -195,7 +195,7 @@ export function onlineExams(db) {
         const rows = db.prepare(
           "SELECT id,student_name,class_name,submitted_at,auto_score,manual_score,max_score,status,elapsed_seconds,answers FROM exam_submissions WHERE publication_id=? AND status<>'in_progress' ORDER BY submitted_at DESC LIMIT 300"
         ).all(existing.id);
-        return done({results: rows.map(row=>({...row,integrity:integrityFromAnswers(row.answers)})), total: rows.length});
+        return done({results: rows.map(({answers,...row})=>({...row,integrity:integrityFromAnswers(answers)})), total: rows.length});
       }
       if (action === 'results' && req.method === 'GET' && submissionId && !gradeAction) {
         if (!existing) fail(404, 'لینک آزمون پیدا نشد.');
