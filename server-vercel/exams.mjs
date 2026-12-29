@@ -39,6 +39,23 @@ function studentResult(row,p){
  return{autoScore:auto,manualScore:manual,maxScore:max,percent:needsReview?null:Math.round((auto+manual)/Math.max(1,max)*100),needsReview,submittedAt:row.submitted_at};
 }
 const attempts=new Map();
+
+function bankQuestion(value){
+ if(!object(value))fail(400,'ساختار سؤال بانک معتبر نیست.');
+ const clean=(raw,min,max,label)=>{if(typeof raw!=='string')fail(400,label+' معتبر نیست.');const result=raw.trim();if(result.length<min||result.length>max)fail(400,label+' طول معتبر ندارد.');return result;};
+ const type=value.type;if(!['choice','short'].includes(type))fail(400,'نوع سؤال بانک معتبر نیست.');
+ const prompt=clean(value.prompt,3,600,'صورت سؤال'),explanation=clean(value.explanation??'',0,600,'توضیح پاسخ');
+ if(type==='choice'){
+  if(!Array.isArray(value.options)||value.options.length!==4)fail(400,'سؤال چهارگزینه‌ای باید چهار گزینه داشته باشد.');
+  const options=value.options.map(option=>clean(option,1,220,'گزینه'));
+  if(new Set(options.map(option=>option.normalize('NFKC').trim())).size!==4)fail(400,'گزینه‌های سؤال باید متفاوت باشند.');
+  if(!Number.isInteger(value.correctIndex)||value.correctIndex<0||value.correctIndex>3)fail(400,'گزینهٔ درست معتبر نیست.');
+  return {type,prompt,options,correctIndex:value.correctIndex,explanation};
+ }
+ return {type,prompt,answer:clean(value.answer,1,1000,'پاسخ نمونه'),explanation};
+}
+const bankKey=prompt=>prompt.normalize('NFKC').toLocaleLowerCase('fa').replace(/[\\s\\p{P}]/gu,'');
+
 function limit(req,key,max=15){
  const ip=String(req.headers['x-forwarded-for']||'').split(',')[0].trim()||'unknown',now=Date.now(),id=key+':'+ip;
  let item=attempts.get(id);if(!item||item.until<now)item={n:0,until:now+60000};
@@ -103,6 +120,32 @@ async function publicRoute(req,res,path){
 export async function exams(req,res,path){
  if(path.startsWith('/exams/'))return await publicRoute(req,res,path);
  const u=await requireUser(req,['teacher','admin']),method=req.method;
+ if(path==='/teacher-exams/question-bank'&&method==='GET'){
+  const rows=await db('sc_exam_question_bank','select=*&owner='+eq(u.id)+'&order=updated.desc&limit=1000');
+  return send(res,200,{questions:rows.map(row=>({id:row.id,subject:row.subject,grade:row.grade,topic:row.topic,question:row.question,tags:row.tags||[],created:row.created,updated:row.updated})),total:rows.length,subjects:SUBJECTS});
+ }
+ if(path==='/teacher-exams/question-bank/bulk'&&method==='POST'){
+  const b=await input(req,100000);
+  if(!SUBJECTS.includes(b.subject))throw new ApiError(400,'درس بانک سؤال معتبر نیست.');
+  if(!Number.isInteger(b.grade)||b.grade<1||b.grade>9)throw new ApiError(400,'پایهٔ بانک سؤال معتبر نیست.');
+  const clean=(raw,min,max,label)=>{if(typeof raw!=='string')throw new ApiError(400,label+' معتبر نیست.');const value=raw.trim();if(value.length<min||value.length>max)throw new ApiError(400,label+' طول معتبر ندارد.');return value;};
+  const topic=clean(b.topic??'',0,300,'موضوع'),tags=b.tags??[];
+  if(!Array.isArray(tags)||tags.length>8)throw new ApiError(400,'حداکثر ۸ برچسب مجاز است.');
+  const cleanTags=[...new Set(tags.map(tag=>clean(tag,1,30,'برچسب')))];
+  if(!Array.isArray(b.questions)||b.questions.length<1||b.questions.length>50)throw new ApiError(400,'در هر بار می‌توان ۱ تا ۵۰ سؤال ذخیره کرد.');
+  const current=await db('sc_exam_question_bank','select=prompt_key&owner='+eq(u.id)+'&limit=5000');
+  const known=new Set(current.map(row=>row.prompt_key));const rows=[];let duplicates=0;const now=Date.now();
+  for(const raw of b.questions){const question=bankQuestion(raw),key=bankKey(question.prompt);if(known.has(key)){duplicates++;continue;}known.add(key);rows.push({id:randomUUID(),owner:u.id,subject:b.subject,grade:b.grade,topic,prompt_key:key,question,tags:cleanTags,created:now,updated:now});}
+  if(rows.length)await db('sc_exam_question_bank','','POST',rows);
+  const all=await db('sc_exam_question_bank','select=id&owner='+eq(u.id)+'&limit=5000');
+  return send(res,200,{ok:true,inserted:rows.length,duplicates,total:all.length});
+ }
+ const bankDelete=path.match(/^\\/teacher-exams\\/question-bank\\/([0-9a-f-]{36})$/);
+ if(bankDelete&&method==='DELETE'){
+  const deleted=await db('sc_exam_question_bank','id='+eq(bankDelete[1])+'&owner='+eq(u.id),'DELETE');
+  if(!deleted.length)throw new ApiError(404,'سؤال بانک پیدا نشد.');
+  return send(res,200,{ok:true});
+ }
  const m=path.match(/^\/teacher-exams\/([0-9a-f-]{36})(?:\/(publish|publication|results)(?:\/([0-9a-f-]{36})(?:\/(grade))?)?)?$/);
  if(m){
   const [,examId,action,submissionId,gradeAction]=m;
