@@ -262,3 +262,57 @@ test('mixed exams support all four question types in one published assessment',a
   assert.equal(graded.data.percent,100);
  }finally{state.db.close();}
 });
+
+
+test('exam activity events are privacy-limited and teacher analytics include active and submitted attempts',async()=>{
+ const state=setup();
+ try{
+  const base='/api/teacher-exams/'+examId;
+  const published=await invoke(state.route,base+'/publish','POST',{durationMinutes:0,showResults:true},state.token);
+  const publicPath='/api/exams/'+published.data.publication.code;
+  const started=await invoke(state.route,publicPath+'/start','POST',{studentName:'دانش‌آموز پایش',className:'هفتم الف'});
+  const attemptToken=started.data.attemptToken;
+
+  for(const eventType of ['visibility_hidden','offline','online','heartbeat']){
+   const response=await invoke(state.route,publicPath+'/event','POST',{eventType},attemptToken);
+   assert.equal(response.status,200);
+  }
+  const live=await invoke(state.route,base+'/results','GET',undefined,state.token);
+  assert.equal(live.status,200);
+  assert.equal(live.data.active.length,1);
+  assert.equal(live.data.active[0].activity.visibilityHidden,1);
+  assert.equal(live.data.active[0].activity.offline,1);
+  assert.equal(live.data.active[0].activity.online,1);
+
+  const submitted=await invoke(state.route,publicPath+'/submit','POST',{
+   answers:{'0':{type:'choice',choiceId:1},'1':'۴ + ۴ + ۴'}
+  },attemptToken);
+  assert.equal(submitted.status,200);
+
+  const report=await invoke(state.route,base+'/results','GET',undefined,state.token);
+  assert.equal(report.data.active.length,0);
+  assert.equal(report.data.results.length,1);
+  assert.equal(report.data.results[0].activity.visibilityHidden,1);
+  assert.equal(report.data.analysis.length,2);
+  assert.equal(report.data.analysis[0].accuracy,100);
+
+  const detail=await invoke(state.route,base+'/results/'+report.data.results[0].id,'GET',undefined,state.token);
+  assert.equal(detail.status,200);
+  assert.equal(detail.data.submission.events.length,3);
+  assert.equal(detail.data.submission.activity.offline,1);
+ }finally{state.db.close();}
+});
+
+test('students cannot submit arbitrary exam monitoring event types',async()=>{
+ const state=setup();
+ try{
+  const base='/api/teacher-exams/'+examId;
+  const published=await invoke(state.route,base+'/publish','POST',{durationMinutes:0},state.token);
+  const publicPath='/api/exams/'+published.data.publication.code;
+  const started=await invoke(state.route,publicPath+'/start','POST',{studentName:'دانش‌آموز نمونه'});
+  await assert.rejects(
+   ()=>invoke(state.route,publicPath+'/event','POST',{eventType:'camera_capture'},started.data.attemptToken),
+   error=>error&&error.status===400
+  );
+ }finally{state.db.close();}
+});
