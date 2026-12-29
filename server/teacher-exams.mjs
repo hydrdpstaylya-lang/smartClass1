@@ -76,12 +76,73 @@ export function parseExam(answer,spec){
  }
 }
 
+
+function bankQuestion(value){
+ if(!object(value))fail(400,'ساختار سؤال بانک معتبر نیست.');
+ const type=value.type;
+ if(!['choice','short'].includes(type))fail(400,'نوع سؤال بانک معتبر نیست.');
+ const prompt=text(value.prompt,3,600,'صورت سؤال');
+ const explanation=text(value.explanation??'',0,600,'توضیح پاسخ');
+ if(type==='choice'){
+  if(!Array.isArray(value.options)||value.options.length!==4)fail(400,'سؤال چهارگزینه‌ای باید چهار گزینه داشته باشد.');
+  const options=value.options.map(option=>text(option,1,220,'گزینه'));
+  if(new Set(options.map(option=>option.normalize('NFKC').trim())).size!==4)fail(400,'گزینه‌های سؤال باید متفاوت باشند.');
+  if(!Number.isInteger(value.correctIndex)||value.correctIndex<0||value.correctIndex>3)fail(400,'گزینهٔ درست معتبر نیست.');
+  return {type,prompt,options,correctIndex:value.correctIndex,explanation};
+ }
+ return {type,prompt,answer:text(value.answer,1,1000,'پاسخ نمونه'),explanation};
+}
+const bankKey=prompt=>prompt.normalize('NFKC').toLocaleLowerCase('fa').replace(/[\\s\\p{P}]/gu,'');
+const bankTags=value=>{
+ if(value==null)return [];
+ if(!Array.isArray(value)||value.length>8)fail(400,'حداکثر ۸ برچسب برای هر سؤال مجاز است.');
+ return [...new Set(value.map(tag=>text(tag,1,30,'برچسب')))];
+};
+
 export function teacherExams(db){
- db.exec(`CREATE TABLE IF NOT EXISTS teacher_exams(id TEXT PRIMARY KEY,owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,title TEXT NOT NULL,subject TEXT NOT NULL,grade INTEGER NOT NULL,count INTEGER NOT NULL,body TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 1,created INTEGER NOT NULL,updated INTEGER NOT NULL);CREATE INDEX IF NOT EXISTS teacher_exams_owner ON teacher_exams(owner,updated);`);
+ db.exec(`CREATE TABLE IF NOT EXISTS exam_question_bank(
+ id TEXT PRIMARY KEY, owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ subject TEXT NOT NULL, grade INTEGER NOT NULL, topic TEXT NOT NULL DEFAULT '',
+ prompt_key TEXT NOT NULL, question TEXT NOT NULL, tags TEXT NOT NULL DEFAULT '[]',
+ created INTEGER NOT NULL, updated INTEGER NOT NULL,
+ UNIQUE(owner,prompt_key));
+ CREATE INDEX IF NOT EXISTS exam_question_bank_owner ON exam_question_bank(owner,updated DESC);
+ CREATE TABLE IF NOT EXISTS teacher_exams(id TEXT PRIMARY KEY,owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,title TEXT NOT NULL,subject TEXT NOT NULL,grade INTEGER NOT NULL,count INTEGER NOT NULL,body TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 1,created INTEGER NOT NULL,updated INTEGER NOT NULL);CREATE INDEX IF NOT EXISTS teacher_exams_owner ON teacher_exams(owner,updated);`);
  return async(req,res,path,readJSON,send,rate)=>{
   if(!path.startsWith('/api/teacher-exams')||path==='/api/teacher-exams/generate')return false;
   const user=requireEducator(db,req);
   const done=(data,status=200)=>{send(res,status,data);return true;};
+  if(path==='/api/teacher-exams/question-bank'&&req.method==='GET'){
+   const rows=db.prepare('SELECT * FROM exam_question_bank WHERE owner=? ORDER BY updated DESC LIMIT 1000').all(user.id);
+   return done({questions:rows.map(row=>({id:row.id,subject:row.subject,grade:row.grade,topic:row.topic,question:JSON.parse(row.question),tags:JSON.parse(row.tags||'[]'),created:row.created,updated:row.updated})),total:rows.length,subjects:SUBJECTS});
+  }
+  if(path==='/api/teacher-exams/question-bank/bulk'&&req.method==='POST'){
+   rate.check('question-bank:'+user.id,30);
+   const body=await readJSON(req,100000);
+   if(!SUBJECTS.includes(body.subject))fail(400,'درس بانک سؤال معتبر نیست.');
+   if(!Number.isInteger(body.grade)||body.grade<1||body.grade>9)fail(400,'پایهٔ بانک سؤال معتبر نیست.');
+   const topic=text(body.topic??'',0,300,'موضوع');
+   if(!Array.isArray(body.questions)||body.questions.length<1||body.questions.length>50)fail(400,'در هر بار می‌توان ۱ تا ۵۰ سؤال ذخیره کرد.');
+   const tags=JSON.stringify(bankTags(body.tags)),now=Date.now();let inserted=0,duplicates=0;
+   const find=db.prepare('SELECT id FROM exam_question_bank WHERE owner=? AND prompt_key=?');
+   const insert=db.prepare('INSERT INTO exam_question_bank(id,owner,subject,grade,topic,prompt_key,question,tags,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)');
+   db.exec('BEGIN IMMEDIATE');
+   try{
+    for(const raw of body.questions){
+     const question=bankQuestion(raw),key=bankKey(question.prompt);
+     if(find.get(user.id,key)){duplicates++;continue;}
+     insert.run(randomUUID(),user.id,body.subject,body.grade,topic,key,JSON.stringify(question),tags,now,now);inserted++;
+    }
+    db.exec('COMMIT');
+   }catch(error){db.exec('ROLLBACK');throw error;}
+   return done({ok:true,inserted,duplicates,total:db.prepare('SELECT count(*) AS n FROM exam_question_bank WHERE owner=?').get(user.id).n});
+  }
+  const bankDelete=path.match(/^\\/api\\/teacher-exams\\/question-bank\\/([0-9a-f-]{36})$/);
+  if(bankDelete&&req.method==='DELETE'){
+   const result=db.prepare('DELETE FROM exam_question_bank WHERE id=? AND owner=?').run(bankDelete[1],user.id);
+   if(!result.changes)fail(404,'سؤال بانک پیدا نشد.');
+   return done({ok:true});
+  }
   if(path==='/api/teacher-exams'&&req.method==='GET')return done({user,subjects:SUBJECTS,total:db.prepare('SELECT count(*) AS n FROM teacher_exams WHERE owner=?').get(user.id).n,exams:db.prepare('SELECT id,title,subject,grade,count,revision,created,updated FROM teacher_exams WHERE owner=? ORDER BY updated DESC LIMIT 100').all(user.id)});
   const match=path.match(/^\/api\/teacher-exams\/([0-9a-f-]{36})$/);
   const record=match?db.prepare('SELECT * FROM teacher_exams WHERE id=? AND owner=?').get(match[1],user.id):null;
