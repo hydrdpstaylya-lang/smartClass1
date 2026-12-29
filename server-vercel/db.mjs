@@ -69,7 +69,7 @@ export async function createRecordingDownloadUrl(path,expiresIn=600){
  return storageUrl(value);
 }
 export async function deleteRecordingObject(path){
- await storageRequest('object/exam-recordings',{method:'DELETE',body:{prefixes:[path]}});
+ await storageRequest('object/remove/exam-recordings',{method:'POST',body:{prefixes:[path]}});
 }
 export const eq=value=>'eq.'+encodeURIComponent(String(value));
 export function cookieSession(req){const raw=String(req.headers.cookie||'').split(';').map(v=>v.trim()).find(v=>v.startsWith('sc_session='));return raw?.slice('sc_session='.length)||''}
