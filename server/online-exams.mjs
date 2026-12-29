@@ -113,7 +113,15 @@ export function onlineExams(db) {
     "id TEXT PRIMARY KEY, publication_id TEXT NOT NULL REFERENCES exam_publications(id) ON DELETE CASCADE," +
     "submission_id TEXT NOT NULL REFERENCES exam_submissions(id) ON DELETE CASCADE," +
     "event_type TEXT NOT NULL CHECK(event_type IN ('tab_hidden','window_blur')), occurred_at INTEGER NOT NULL);" +
-    "CREATE INDEX IF NOT EXISTS exam_integrity_submission ON exam_integrity_events(submission_id, occurred_at);"
+    "CREATE INDEX IF NOT EXISTS exam_integrity_submission ON exam_integrity_events(submission_id, occurred_at);" +
+    "CREATE TABLE IF NOT EXISTS exam_recordings(" +
+    "id TEXT PRIMARY KEY, publication_id TEXT NOT NULL REFERENCES exam_publications(id) ON DELETE CASCADE," +
+    "submission_id TEXT NOT NULL UNIQUE REFERENCES exam_submissions(id) ON DELETE CASCADE," +
+    "storage_path TEXT NOT NULL UNIQUE, mime_type TEXT NOT NULL DEFAULT 'video/webm'," +
+    "size_bytes INTEGER NOT NULL DEFAULT 0, duration_seconds INTEGER," +
+    "status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','uploading','ready','failed','deleted'))," +
+    "created_at INTEGER NOT NULL, uploaded_at INTEGER);" +
+    "CREATE INDEX IF NOT EXISTS exam_recordings_publication ON exam_recordings(publication_id, created_at DESC);"
   );
   const submissionColumns = db.prepare('PRAGMA table_info(exam_submissions)').all();
   if (!submissionColumns.some(column => column.name === 'last_activity')) {
@@ -141,6 +149,20 @@ export function onlineExams(db) {
 
   return async (req, res, path, readJSON, send, rate) => {
     const done = (data, status = 200) => { send(res, status, data); return true; };
+
+    if (path === '/api/exam-recordings' && req.method === 'GET') {
+      const user = requireEducator(db, req);
+      const sql = "SELECT r.id,r.mime_type AS mimeType,r.size_bytes AS sizeBytes," +
+        "r.duration_seconds AS durationSeconds,r.status,r.created_at AS createdAt," +
+        "p.code AS examCode,e.title AS examTitle,s.student_name AS studentName,s.class_name AS className " +
+        "FROM exam_recordings r JOIN exam_publications p ON p.id=r.publication_id " +
+        "JOIN teacher_exams e ON e.id=p.exam_id JOIN exam_submissions s ON s.id=r.submission_id " +
+        "WHERE r.status<>'deleted' " +
+        (user.role === 'admin' ? "" : "AND p.owner=? ") +
+        "ORDER BY r.created_at DESC LIMIT 200";
+      const recordings = user.role === 'admin' ? db.prepare(sql).all() : db.prepare(sql).all(user.id);
+      return done({recordings, total: recordings.length});
+    }
 
     const teacherMatch = path.match(/^\/api\/teacher-exams\/([0-9a-f-]{36})\/(publish|publication|results)(?:\/([0-9a-f-]{36})(?:\/(grade))?)?$/);
     if (teacherMatch) {
