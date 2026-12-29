@@ -152,3 +152,19 @@ test('editing a published exam closes its student link',async()=>{
   state.db.close();
  }
 });
+
+test('teacher question bank saves, deduplicates, lists, and deletes owned questions',async()=>{
+ const state=setup();
+ try{
+  const bank='/api/teacher-exams/question-bank';
+  const question={type:'choice',prompt:'عدد بعد از ۹ چیست؟',options:['۸','۹','۱۰','۱۱'],correctIndex:2,explanation:'در شمارش، عدد بعد از نه ده است.'};
+  const saved=await invoke(state.teacherRoute,bank+'/bulk','POST',{subject:'ریاضی',grade:7,topic:'شمارش',questions:[question,question]},state.token);
+  assert.equal(saved.status,200);assert.equal(saved.data.inserted,1);assert.equal(saved.data.duplicates,1);
+  const listed=await invoke(state.teacherRoute,bank,'GET',undefined,state.token);
+  assert.equal(listed.data.total,1);assert.equal(listed.data.questions[0].question.prompt,question.prompt);
+  const removed=await invoke(state.teacherRoute,bank+'/'+listed.data.questions[0].id,'DELETE',undefined,state.token);
+  assert.equal(removed.status,200);
+  const empty=await invoke(state.teacherRoute,bank,'GET',undefined,state.token);
+  assert.equal(empty.data.total,0);
+ }finally{state.db.close();}
+});
