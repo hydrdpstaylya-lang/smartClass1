@@ -337,3 +337,53 @@ test('integrity events are rejected when monitoring is disabled',async()=>{
   );
  }finally{state.db.close();}
 });
+
+
+test('heartbeat keeps the live teacher roster current and question analytics are returned',async()=>{
+ const state=setup();
+ try{
+  const base='/api/teacher-exams/'+examId;
+  const published=await invoke(state.route,base+'/publish','POST',{durationMinutes:0,showResults:true,integrityMonitoring:true},state.token);
+  const publicPath='/api/exams/'+published.data.publication.code;
+  const started=await invoke(state.route,publicPath+'/start','POST',{studentName:'دانش‌آموز زنده',className:'هفتم الف'});
+  assert.equal(started.status,201);
+  const heartbeat=await invoke(state.route,publicPath+'/heartbeat','POST',{},started.data.attemptToken);
+  assert.equal(heartbeat.status,200);
+  assert.ok(heartbeat.data.lastActivity>0);
+
+  const active=await invoke(state.route,base+'/results','GET',undefined,state.token);
+  assert.equal(active.status,200);
+  assert.equal(active.data.active.length,1);
+  assert.equal(active.data.active[0].student_name,'دانش‌آموز زنده');
+  assert.ok(active.data.active[0].last_activity>=started.data.startedAt);
+  assert.deepEqual(active.data.analysis,[]);
+
+  const submitted=await invoke(state.route,publicPath+'/submit','POST',{
+   answers:{'0':{type:'choice',choiceId:1},'1':'۴ + ۴ + ۴'}
+  },started.data.attemptToken);
+  assert.equal(submitted.status,200);
+  const report=await invoke(state.route,base+'/results','GET',undefined,state.token);
+  assert.equal(report.data.active.length,0);
+  assert.equal(report.data.results.length,1);
+  assert.equal(report.data.analysis.length,2);
+  assert.equal(report.data.analysis[0].accuracy,100);
+  assert.equal(report.data.analysis[1].accuracy,null);
+  assert.equal(report.data.analysis[0].answered,1);
+ }finally{state.db.close();}
+});
+
+test('heartbeat cannot update a submitted exam attempt',async()=>{
+ const state=setup();
+ try{
+  const base='/api/teacher-exams/'+examId;
+  const published=await invoke(state.route,base+'/publish','POST',{durationMinutes:0},state.token);
+  const publicPath='/api/exams/'+published.data.publication.code;
+  const started=await invoke(state.route,publicPath+'/start','POST',{studentName:'دانش‌آموز نمونه'});
+  const submitted=await invoke(state.route,publicPath+'/submit','POST',{answers:{}},started.data.attemptToken);
+  assert.equal(submitted.status,200);
+  await assert.rejects(
+   ()=>invoke(state.route,publicPath+'/heartbeat','POST',{},started.data.attemptToken),
+   error=>error&&error.status===409
+  );
+ }finally{state.db.close();}
+});
