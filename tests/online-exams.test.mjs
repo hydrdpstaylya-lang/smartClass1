@@ -25,17 +25,22 @@ function setup(){
  ).lastInsertRowid;
  const token='test-session-token-that-is-long-enough';
  db.prepare('INSERT INTO sessions(token,user,expires) VALUES(?,?,?)').run(digest(token),id,Date.now()+600000);
+ const studentId=db.prepare("INSERT INTO users(username,name,salt,password,role,active) VALUES(?,?,?,?,?,1)").run(
+  'student_test','دانش‌آموز آزمایشی','salt','password-hash','student'
+ ).lastInsertRowid;
+ const studentToken='student-session-token-that-is-long-enough';
+ db.prepare('INSERT INTO sessions(token,user,expires) VALUES(?,?,?)').run(digest(studentToken),studentId,Date.now()+600000);
  db.prepare('INSERT INTO teacher_exams(id,owner,title,subject,grade,count,body,revision,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)').run(
   examId,id,exam.title,exam.subject,exam.grade,exam.count,JSON.stringify(exam),1,Date.now(),Date.now()
  );
- return {db,id,token,route:onlineExams(db)};
+ return {db,id,token,studentId,studentToken,route:onlineExams(db)};
 }
 function invoke(route, path, method='GET', body, token=''){
  const req={method,headers:{cookie:token?'sc_session='+token:'','x-exam-attempt':token},socket:{remoteAddress:'127.0.0.1'}};
  const res={statusCode:200,writeHead(status){this.statusCode=status;},end(payload){this.payload=payload;}};
  const readJSON=async()=>body;
  const send=(response,status,data)=>{response.statusCode=status;response.data=data;};
- return route(req,res,path,readJSON,send,{check(){}}).then(handled=>({handled,status:res.statusCode,data:res.data,payload:res.payload}));
+ return Promise.resolve().then(()=>route(req,res,path,readJSON,send,{check(){}})).then(handled=>({handled,status:res.statusCode,data:res.data,payload:res.payload}));
 }
 test('teacher publishes an exam; student starts, submits, and receives safe results',async()=>{
  const state=setup();
@@ -89,12 +94,17 @@ test('teacher publishes an exam; student starts, submits, and receives safe resu
   state.db.close();
  }
 });
-test('students cannot publish or inspect teacher result endpoints',async()=>{
+test('anonymous users and students cannot publish teacher exams',async()=>{
  const state=setup();
  try{
+  const path='/api/teacher-exams/'+examId+'/publish';
   await assert.rejects(
-   invoke(state.route,'/api/teacher-exams/'+examId+'/publish','POST',{durationMinutes:0}),
+   () => invoke(state.route,path,'POST',{durationMinutes:0}),
    error=>error&&error.status===401
+  );
+  await assert.rejects(
+   () => invoke(state.route,path,'POST',{durationMinutes:0},state.studentToken),
+   error=>error&&error.status===403
   );
  }finally{
   state.db.close();
