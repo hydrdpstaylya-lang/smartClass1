@@ -12,7 +12,13 @@ const state = {
   timer: null,
   saveTimer: null,
   saving: false,
-  saveQueued: false
+  saveQueued: false,
+  submitted: false,
+  integrityMonitoring: false,
+  integritySending: false,
+  integrityReport: null,
+  pendingIntegrityEvents: [],
+  lastIntegrityEventAt: {}
 };
 const storageKey = code => 'smartclass.online-exam.' + code;
 
@@ -32,7 +38,8 @@ async function api(path, options = {}) {
     credentials: 'same-origin',
     cache: 'no-store',
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
-    signal: AbortSignal.timeout(20000)
+    signal: AbortSignal.timeout(20000),
+    keepalive: options.keepalive === true
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || 'ارتباط با سرور برقرار نشد.');
@@ -98,12 +105,47 @@ function saveLocalSession() {
   try {
     sessionStorage.setItem(storageKey(state.code), JSON.stringify({
       token: state.attemptToken,
-      answers: state.answers
+      answers: state.answers,
+      pendingIntegrityEvents: state.pendingIntegrityEvents
     }));
   } catch {}
 }
+function queueIntegrityEvent(type) {
+  const now=Date.now(),last=state.lastIntegrityEventAt[type]||0;
+  if(now-last<1500||!state.attemptToken||state.submitting||state.submitted)return;
+  state.lastIntegrityEventAt[type]=now;
+  const id=typeof crypto.randomUUID==='function'?crypto.randomUUID():'evt_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2);
+  state.pendingIntegrityEvents.push({id,type});
+  state.pendingIntegrityEvents=state.pendingIntegrityEvents.slice(-20);
+  saveLocalSession();
+  void flushIntegrityEvents();
+}
+async function flushIntegrityEvents() {
+  if(state.integritySending||!state.attemptToken||!navigator.onLine||state.submitting||state.submitted)return;
+  state.integritySending=true;
+  try {
+    while(state.pendingIntegrityEvents.length&&navigator.onLine&&!state.submitting&&!state.submitted) {
+      const event=state.pendingIntegrityEvents[0];
+      try {
+        const result=await api('/api/exams/'+state.code+'/event',{method:'POST',token:state.attemptToken,body:{type:event.type,eventId:event.id},keepalive:true});
+        state.integrityReport=result.integrity||state.integrityReport;
+        state.pendingIntegrityEvents.shift();
+        saveLocalSession();
+      } catch { break; }
+    }
+  } finally { state.integritySending=false; }
+}
+function startIntegrityMonitoring() {
+  if(state.integrityMonitoring)return;
+  state.integrityMonitoring=true;
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)queueIntegrityEvent('tab_hidden');});
+  window.addEventListener('offline',()=>queueIntegrityEvent('connection_lost'));
+  window.addEventListener('online',()=>{queueIntegrityEvent('connection_restored');void flushIntegrityEvents();});
+  void flushIntegrityEvents();
+}
 async function restoreAttempt() {
   const saved = loadLocalSession();
+  state.pendingIntegrityEvents = Array.isArray(saved?.pendingIntegrityEvents) ? saved.pendingIntegrityEvents.filter(event => event && ['tab_hidden','connection_lost','connection_restored'].includes(event.type) && typeof event.id === 'string').slice(0,20) : [];
   if (!saved || !saved.token) return;
   try {
     const result = await api('/api/exams/' + state.code + '/attempt', {token: saved.token});
@@ -111,16 +153,19 @@ async function restoreAttempt() {
     state.exam = result.exam;
     state.questions = result.exam.questions || [];
     state.deadlineAt = result.deadlineAt || null;
+    state.integrityReport = result.integrity || null;
     const serverAnswers = result.answers && typeof result.answers === 'object' ? result.answers : {};
     const localAnswers = saved.answers && typeof saved.answers === 'object' ? saved.answers : {};
     state.answers = {...serverAnswers, ...localAnswers};
     const localIsNewer = JSON.stringify(serverAnswers) !== JSON.stringify(state.answers);
     if (result.submitted) {
+      state.submitted = true;
       showResult(result.result, result.exam.showResults);
       return;
     }
     startClock();
     showExam();
+    startIntegrityMonitoring();
     if (localIsNewer) scheduleServerSave();
   } catch {
     sessionStorage.removeItem(storageKey(state.code));
@@ -143,6 +188,10 @@ $('candidate-form').addEventListener('submit', async event => {
       body: {studentName, className}
     });
     state.attemptToken = result.attemptToken;
+    state.submitted = false;
+    state.pendingIntegrityEvents = [];
+    state.lastIntegrityEventAt = {};
+    state.integrityReport = null;
     state.exam = result.exam;
     state.questions = result.exam.questions || [];
     state.deadlineAt = result.deadlineAt || null;
@@ -151,6 +200,7 @@ $('candidate-form').addEventListener('submit', async event => {
     saveLocalSession();
     startClock();
     showExam();
+    startIntegrityMonitoring();
   } catch (error) {
     notice(error.message, true);
   } finally {
@@ -339,6 +389,7 @@ async function submitExam(expired) {
   if (!expired && !window.confirm('پاسخ‌ها ثبت نهایی شوند؟ پس از ثبت، امکان ویرایش وجود ندارد.')) return;
   clearTimeout(state.saveTimer);
   while (state.saving) await new Promise(resolve => setTimeout(resolve, 30));
+  await flushIntegrityEvents();
   await saveAnswersToServer();
   clearTimeout(state.saveTimer);
   state.saveQueued = false;
@@ -350,6 +401,7 @@ async function submitExam(expired) {
       token: state.attemptToken,
       body: {answers: state.answers}
     });
+    state.submitted = true;
     sessionStorage.removeItem(storageKey(state.code));
     clearInterval(state.timer);
     showResult(result.result, state.exam.showResults);
