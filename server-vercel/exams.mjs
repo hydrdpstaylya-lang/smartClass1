@@ -159,6 +159,39 @@ async function publicRoute(req,res,path){
 export async function exams(req,res,path){
  if(path.startsWith('/exams/'))return await publicRoute(req,res,path);
  const u=await requireUser(req,['teacher','admin']),method=req.method;
+ if(path==='/exam-recordings'&&method==='GET'){
+  const publications=u.role==='admin'
+   ? await db('sc_exam_publications','select=id,exam_id,code&order=updated.desc&limit=1000')
+   : await db('sc_exam_publications','select=id,exam_id,code&owner='+eq(u.id)+'&order=updated.desc&limit=1000');
+  const publicationIds=publications.map(row=>row.id);
+  if(!publicationIds.length)return send(res,200,{recordings:[],total:0});
+  const inFilter=values=>'in.('+values.map(value=>String(value)).join(',')+')';
+  const recordings=await db('sc_exam_recordings',
+   'select=id,publication_id,submission_id,mime_type,size_bytes,duration_seconds,status,created_at' +
+   '&publication_id='+inFilter(publicationIds)+'&status=neq.deleted&order=created_at.desc&limit=200');
+  if(!recordings.length)return send(res,200,{recordings:[],total:0});
+  const submissionIds=[...new Set(recordings.map(row=>row.submission_id))];
+  const examIds=[...new Set(publications.map(row=>row.exam_id))];
+  const [submissions,exams]=await Promise.all([
+   db('sc_exam_submissions','select=id,student_name,class_name& id='+inFilter(submissionIds)),
+   db('sc_teacher_exams','select=id,title&id='+inFilter(examIds))
+  ]);
+  const publicationById=new Map(publications.map(row=>[row.id,row]));
+  const submissionById=new Map(submissions.map(row=>[row.id,row]));
+  const examById=new Map(exams.map(row=>[row.id,row]));
+  const safe=recordings.map(row=>{
+   const publication=publicationById.get(row.publication_id);
+   const submission=submissionById.get(row.submission_id);
+   return {
+    id:row.id,examTitle:examById.get(publication?.exam_id)?.title||'آزمون بدون عنوان',
+    examCode:publication?.code||'',studentName:submission?.student_name||'دانش‌آموز',
+    className:submission?.class_name||'',status:row.status,mimeType:row.mime_type,
+    sizeBytes:Number(row.size_bytes||0),durationSeconds:row.duration_seconds==null?null:Number(row.duration_seconds),
+    createdAt:Number(row.created_at||0)
+   };
+  });
+  return send(res,200,{recordings:safe,total:safe.length});
+ }
  if(path==='/teacher-exams/question-bank'&&method==='GET'){
   const rows=await db('sc_exam_question_bank','select=*&owner='+eq(u.id)+'&order=updated.desc&limit=1000');
   return send(res,200,{questions:rows.map(row=>({id:row.id,subject:row.subject,grade:row.grade,topic:row.topic,question:row.question,tags:row.tags||[],created:row.created,updated:row.updated})),total:rows.length,subjects:SUBJECTS});
