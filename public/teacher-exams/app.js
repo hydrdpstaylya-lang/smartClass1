@@ -198,7 +198,7 @@ $('disable-publication').onclick=async()=>{
  }catch(error){notify(error.message,true);}
  finally{pending=false;updateControls();}
 };
-function renderResults(items){
+function renderResults(items,active=[],analysis=[]){
  const box=$('exam-results');box.replaceChildren();box.hidden=false;
  const heading=elem('div',{class:'results-heading'});
  heading.append(elem('b',{text:'پاسخ‌های ثبت‌شده'}),elem('span',{text:fa(items.length)+' پاسخ'}));
@@ -209,10 +209,41 @@ function renderResults(items){
  const pendingReview=items.filter(item=>item.status==='needs_review').length;
  const average=graded.length?graded.reduce((sum,item)=>sum+(Number(item.auto_score||0)+Number(item.manual_score||0))/Math.max(1,Number(item.max_score||0))*100,0)/graded.length:null;
  const metrics=elem('div',{class:'result-metrics'});
- for(const [label,value] of [['شرکت‌کنندگان',fa(items.length)],['نیازمند تصحیح',fa(pendingReview)],['میانگین نمرهٔ نهایی',average===null?'—':fa(Math.round(average))+'٪']]){
+ for(const [label,value] of [['شرکت‌کنندگان ثبت‌نهایی',fa(items.length)],['نیازمند تصحیح',fa(pendingReview)],['میانگین نمرهٔ نهایی',average===null?'—':fa(Math.round(average))+'٪']]){
   const card=elem('div',{class:'result-metric'});card.append(elem('small',{text:label}),elem('strong',{text:value}));metrics.append(card);
  }
  box.append(metrics);
+ const live=elem('section',{class:'live-roster'});
+ const liveHeading=elem('div',{class:'results-heading'});
+ liveHeading.append(elem('b',{text:'آزمون‌دهندگان در حال اجرا'}),elem('span',{text:fa(active.length)+' نفر'}));
+ live.append(liveHeading);
+ live.append(elem('p',{class:'muted monitoring-disclaimer',text:'گزارش رویدادهای فنی مانند پنهان‌شدن برگه یا قطع‌و‌وصل اینترنت صرفاً برای بررسی معلم است و به‌تنهایی اثبات تقلب نیست.'}));
+ if(!active.length)live.append(elem('p',{class:'muted',text:'در حال حاضر آزمون‌دهندهٔ فعالی ثبت نشده است.'}));
+ active.forEach(item=>{
+  const row=elem('article',{class:'live-student-row'});
+  const info=elem('div',{class:'online-result-info'});
+  info.append(elem('b',{text:item.student_name}),elem('small',{text:(item.class_name||'بدون نام کلاس')+' · شروع: '+new Date(item.started_at).toLocaleTimeString('fa-IR')}));
+  const activity=item.activity||{};
+  const flags=elem('span',{class:'live-event-count',text:'تغییر وضعیت برگه: '+fa(activity.visibilityHidden||0)+' · قطع اتصال ثبت‌شده: '+fa(activity.offline||0)});
+  const last=elem('small',{class:'muted',text:item.last_activity?'آخرین فعالیت: '+new Date(item.last_activity).toLocaleTimeString('fa-IR'):'فعالیت ثبت‌شده‌ای نیست'});
+  row.append(info,elem('div',{class:'live-student-meta'},flags,last));live.append(row);
+ });
+ box.append(live);
+ if(analysis.length){
+  const section=elem('section',{class:'question-analysis'});
+  const title=elem('div',{class:'results-heading'});
+  title.append(elem('b',{text:'تحلیل عملکرد سؤال‌ها'}),elem('span',{text:'بر اساس پاسخ‌های ثبت‌شده'}));section.append(title);
+  analysis.forEach(item=>{
+   const row=elem('article',{class:'analysis-row'});
+   row.append(elem('b',{text:'سؤال '+fa(item.index+1)+': '+item.prompt}));
+   row.append(elem('small',{class:'muted',text:item.skill||'بدون برچسب مهارت'}));
+   const summary=item.accuracy===null?'پاسخ تشریحی · نیازمند بررسی معلم':fa(item.answered||0)+' پاسخ داده‌شده از '+fa(item.submitted||0)+' · '+fa(item.correct||0)+' پاسخ صحیح · دقت '+fa(item.accuracy)+'٪';
+   row.append(elem('small',{class:'muted',text:summary}));
+   if(item.accuracy!==null){const track=elem('div',{class:'analysis-track'}),bar=elem('span');bar.style.width=Math.max(0,Math.min(100,item.accuracy))+'%';track.append(bar);row.append(track);}
+   section.append(row);
+  });
+  box.append(section);
+ }
  if(!items.length){box.append(elem('p',{class:'muted',text:'هنوز دانش‌آموزی پاسخ‌هایش را ثبت نکرده است.'}));return;}
  items.forEach(item=>{
   const row=elem('article',{class:'online-result-row'});
@@ -241,7 +272,7 @@ function downloadResultsCsv(items){
 async function loadResults(){
  if(!savedId)return;
  const data=await api('/'+savedId+'/results');
- renderResults(data.results||[]);
+ renderResults(data.results||[],data.active||[],data.analysis||[]);
  $('result-detail').hidden=true;
 }
 async function openSubmission(id){
@@ -253,6 +284,8 @@ async function openSubmission(id){
   const title=elem('div',{class:'results-heading'});
   title.append(elem('b',{text:'کارنامهٔ '+submission.studentName}),elem('span',{text:submission.className||'بدون نام کلاس'}));box.append(title);
   box.append(elem('p',{class:'muted',text:'زمان پاسخ‌گویی: '+fa(Math.floor(submission.elapsedSeconds/60))+' دقیقه · نمرهٔ خودکار: '+fa(submission.autoScore)+' از '+fa(submission.maxScore)}));
+  const activity=submission.activity||{};
+  box.append(elem('p',{class:'monitoring-disclaimer',text:'گزارش فنی (نه حکم تخلف): تغییر وضعیت برگه '+fa(activity.visibilityHidden||0)+' بار · رویداد قطع اتصال '+fa(activity.offline||0)+' بار · بازگشت اتصال '+fa(activity.online||0)+' بار. این رویدادها ممکن است دلایل عادی داشته باشند.'}));
   const manualScores={};
   let shortCount=0;
   submission.questions.forEach(q=>{
