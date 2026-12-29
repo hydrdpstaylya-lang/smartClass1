@@ -358,13 +358,15 @@ async function openQuestionBank(){
  finally{pending=false;updateControls();}
 }
 function arrangeBankQuestions(items){
+ const kinds=[...new Set(items.map(item=>item.question.type))];
+ if(kinds.length===1)return items.map(item=>item.question);
+ if(kinds.some(type=>!['choice','short'].includes(type)))throw Error('برای ترکیب چند نوع سؤال، فعلاً فقط چهارگزینه‌ای و تشریحی را با هم انتخاب کن.');
  const choice=items.filter(item=>item.question.type==='choice');
  const short=items.filter(item=>item.question.type==='short');
- if(!choice.length||!short.length)return items.map(item=>item.question);
- if(choice.length!==short.length&&choice.length!==short.length+1)throw Error('برای آزمون ترکیبی، تعداد سؤال‌های چهارگزینه‌ای باید برابر یا یک عدد بیشتر از پاسخ کوتاه باشد.');
- const arranged=[];
- for(let i=0;i<choice.length;i++){arranged.push(choice[i].question);if(short[i])arranged.push(short[i].question);}
- return arranged;
+ if(choice.length!==short.length&&choice.length!==short.length+1)throw Error('در آزمون ترکیبی، تعداد چهارگزینه‌ای باید برابر یا یک عدد بیشتر از تشریحی باشد.');
+ const ordered=[];
+ for(let i=0;i<choice.length;i++){ordered.push(choice[i].question);if(short[i])ordered.push(short[i].question);}
+ return ordered;
 }
 async function saveCurrentToBank(){
  if(!draft||pending)return;
@@ -418,13 +420,13 @@ async function importQuestionBank(file){
 }
 function useSelectedBankQuestions(){
  const selected=bankQuestions.filter(item=>bankSelected.has(item.id));
- if(selected.length<2||selected.length>10){$('bank-status').textContent='برای ساخت آزمون، ۲ تا ۱۰ سؤال انتخاب کن.';return;}
+ if(selected.length<2||selected.length>20){$('bank-status').textContent='برای ساخت آزمون، ۲ تا ۲۰ سؤال انتخاب کن.';return;}
  let questions;
  try{questions=arrangeBankQuestions(selected);}catch(error){$('bank-status').textContent=error.message;return;}
  const subject=selected[0].subject,grade=selected[0].grade;
  if(selected.some(item=>item.subject!==subject||item.grade!==grade)){$('bank-status').textContent='برای یک آزمون، فقط سؤال‌های یک درس و یک پایه را انتخاب کن.';return;}
- const types=questions.map(question=>question.type);
- const kind=types.every(type=>type==='choice')?'choice':types.every(type=>type==='short')?'short':'mixed';
+ const types=questions.map(question=>question.type),uniqueTypes=[...new Set(types)];
+ const kind=uniqueTypes.length===1?uniqueTypes[0]:'mixed';
  const base=draft||{...spec(),title:'آزمون از بانک سؤال',reference:''};
  draft={...base,subject,grade,count:questions.length,kind,questions};
  applySpec(draft);dirty=true;editing=false;showAnswers=false;render();
