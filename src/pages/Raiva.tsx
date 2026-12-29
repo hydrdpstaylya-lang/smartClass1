@@ -16,8 +16,10 @@ function loadWorkspace(userId?:number):Workspace{
   const key=userId?`${STORAGE_KEY}.${userId}`:`${STORAGE_KEY}.guest`
   const raw=JSON.parse(localStorage.getItem(key)||'null') as Partial<Workspace>|null
   const threads=Array.isArray(raw?.threads)?raw!.threads.filter((t):t is RaivaThread=>!!t&&typeof t.id==='string'&&typeof t.title==='string'&&Array.isArray(t.messages)).slice(0,30):[]
-  if(threads.length){const activeId=threads.some(t=>t.id===raw?.activeId)?String(raw!.activeId):threads[0].id;return{threads,activeId,selectedModel:typeof raw?.selectedModel==='string'?raw.selectedModel:'',voice:raw?.voice==='farid'?'farid':'dilara'}}
-  if(raw&&raw.selectedModel)return{threads:[],activeId:'',selectedModel:String(raw.selectedModel),voice:raw.voice==='farid'?'farid':'dilara'}
+  if(raw&&typeof raw==='object'){
+   const first=threads[0]||makeThread(),activeId=threads.some(t=>t.id===raw.activeId)?String(raw.activeId):first.id
+   return{threads:threads.length?threads:[first],activeId,selectedModel:typeof raw.selectedModel==='string'?raw.selectedModel:'',voice:raw.voice==='farid'?'farid':'dilara'}
+  }
  }catch{}
  const first=makeThread()
  return{threads:[first],activeId:first.id,selectedModel:'',voice:'dilara'}
@@ -64,7 +66,7 @@ export default function Raiva(){
  const [error,setError]=useState('')
  const [copied,setCopied]=useState('')
  const [aiModels,setAiModels]=useState<AIModelOption[]>([])
- const [selectedModel,setSelectedModel]=useState('')
+ const [selectedModel,setSelectedModel]=useState(workspace.selectedModel)
  const [voice,setVoice]=useState<'dilara'|'farid'>(workspace.voice)
  const [speaking,setSpeaking]=useState('')
  const [attachment,setAttachment]=useState<AIFile|null>(null)
@@ -72,6 +74,7 @@ export default function Raiva(){
  const [remoteRevision,setRemoteRevision]=useState(0)
  const [syncStatus,setSyncStatus]=useState('')
  const fileRef=useRef<HTMLInputElement|null>(null)
+ const loadedUserRef=useRef<number|null>(null)
  const lastSyncedRef=useRef('')
  const audioRef=useRef<HTMLAudioElement|null>(null)
  const endRef=useRef<HTMLDivElement>(null)
@@ -82,8 +85,8 @@ export default function Raiva(){
  const bankResults=useMemo(()=>rankedQuestions(bankSearch,filter),[bankSearch,filter])
  const subjectsList=Object.keys(subjects) as Exclude<Filter,'all'>[]
 
- useEffect(()=>{const key=account.user?`${STORAGE_KEY}.${account.user.id}`:`${STORAGE_KEY}.guest`;try{localStorage.setItem(key,JSON.stringify(workspace))}catch{}},[workspace,account.user?.id])
- useEffect(()=>{let active=true;const userId=account.user?.id;if(!userId){const guest=loadWorkspace();setWorkspace(guest);setSelectedModel(guest.selectedModel);setVoice(guest.voice);setRemoteLoaded(true);lastSyncedRef.current='';return()=>{active=false}}setRemoteLoaded(false);setSyncStatus('در حال دریافت از سرور');accountRequest('raiva',undefined,'GET').then(d=>{if(!active)return;const remote=d.workspace as Workspace|null;if(remote&&Array.isArray(remote.threads)){const normalized:Workspace={threads:remote.threads,activeId:remote.activeId||remote.threads[0]?.id||'',selectedModel:remote.selectedModel||'',voice:remote.voice==='farid'?'farid':'dilara'};setWorkspace(normalized);setSelectedModel(normalized.selectedModel);setVoice(normalized.voice);lastSyncedRef.current=JSON.stringify(normalized)}else{const local=loadWorkspace(userId);setWorkspace(local);setSelectedModel(local.selectedModel);setVoice(local.voice);lastSyncedRef.current=''}setRemoteRevision(Number(d.revision)||0);setSyncStatus('متصل به سرور');setRemoteLoaded(true)}).catch(e=>{if(active){setSyncStatus('ذخیره فقط روی همین دستگاه');setError((e as Error).message||'تاریخچه از سرور دریافت نشد.')}});return()=>{active=false}},[account.user?.id])
+ useEffect(()=>{if(account.user&&loadedUserRef.current!==account.user.id)return;const key=account.user?`${STORAGE_KEY}.${account.user.id}`:`${STORAGE_KEY}.guest`;try{localStorage.setItem(key,JSON.stringify(workspace))}catch{}},[workspace,account.user?.id])
+ useEffect(()=>{let active=true;const userId=account.user?.id;if(!userId){loadedUserRef.current=null;const guest=loadWorkspace();setWorkspace(guest);setSelectedModel(guest.selectedModel);setVoice(guest.voice);setRemoteLoaded(true);lastSyncedRef.current='';return()=>{active=false}}setRemoteLoaded(false);setSyncStatus('در حال دریافت از سرور');accountRequest('raiva',undefined,'GET').then(d=>{if(!active)return;const remote=d.workspace as Workspace|null;if(remote&&Array.isArray(remote.threads)){const normalized:Workspace={threads:remote.threads,activeId:remote.activeId||remote.threads[0]?.id||'',selectedModel:remote.selectedModel||'',voice:remote.voice==='farid'?'farid':'dilara'};setWorkspace(normalized);setSelectedModel(normalized.selectedModel);setVoice(normalized.voice);lastSyncedRef.current=JSON.stringify(normalized)}else{const local=loadWorkspace(userId);setWorkspace(local);setSelectedModel(local.selectedModel);setVoice(local.voice);lastSyncedRef.current=''}setRemoteRevision(Number(d.revision)||0);loadedUserRef.current=userId;setSyncStatus('متصل به سرور');setRemoteLoaded(true)}).catch(e=>{if(active){setSyncStatus('ذخیره فقط روی همین دستگاه');setError((e as Error).message||'تاریخچه از سرور دریافت نشد.')}});return()=>{active=false}},[account.user?.id])
  useEffect(()=>{const ac=new AbortController();getAIModels(ac.signal).then(data=>{setAiModels(data.models);setSelectedModel(current=>{const next=current&&data.models.some(m=>m.key===current)?current:data.active||data.models[0]?.key||'';setWorkspace(w=>({...w,selectedModel:next}));return next})}).catch(()=>{});return()=>ac.abort()},[])
  useEffect(()=>{if(!account.user||!remoteLoaded)return;const snapshot=JSON.stringify(workspace);if(snapshot===lastSyncedRef.current)return;const timer=window.setTimeout(async()=>{try{const result=await accountRequest('raiva',{workspace,revision:remoteRevision},'PUT');lastSyncedRef.current=snapshot;setRemoteRevision(Number(result.revision)||remoteRevision+1);setSyncStatus('همگام‌سازی شد')}catch(e){const status=(e as Error&{status?:number}).status;if(status===409){try{const latest=await accountRequest('raiva',undefined,'GET');const remote=latest.workspace as Workspace|null;if(remote){const normalized:Workspace={threads:remote.threads||[],activeId:remote.activeId||'',selectedModel:remote.selectedModel||'',voice:remote.voice==='farid'?'farid':'dilara'};lastSyncedRef.current=JSON.stringify(normalized);setRemoteRevision(Number(latest.revision)||0);setWorkspace(local=>mergeWorkspaces(local,normalized));setSyncStatus('تاریخچهٔ چند دستگاه ادغام شد')}else setSyncStatus('نیاز به همگام‌سازی دوباره')}catch{setSyncStatus('همگام‌سازی ناموفق')}}else{setSyncStatus('ذخیره فقط روی همین دستگاه');setError((e as Error).message||'ذخیرهٔ تاریخچه در سرور انجام نشد.')}}},900);return()=>window.clearTimeout(timer)},[workspace,remoteRevision,remoteLoaded,account.user?.id])
  useEffect(()=>()=>{audioRef.current?.pause()},[]) 
@@ -95,13 +98,13 @@ export default function Raiva(){
  }
  const createThread=()=>{
   const thread=makeThread()
-  setWorkspace(current=>({threads:[thread,...current.threads].slice(0,30),activeId:thread.id}))
+  setWorkspace(current=>({...current,threads:[thread,...current.threads].slice(0,30),activeId:thread.id}))
   setView('chat');setPrompt('');setError('');inputRef.current?.focus()
  }
  const removeThread=(id:string)=>{
   const next=workspace.threads.filter(t=>t.id!==id)
-  if(!next.length){const thread=makeThread();setWorkspace({threads:[thread],activeId:thread.id});return}
-  setWorkspace({threads:next,activeId:workspace.activeId===id?next[0].id:workspace.activeId})
+  if(!next.length){const thread=makeThread();setWorkspace(current=>({...current,threads:[thread],activeId:thread.id}));return}
+  setWorkspace(current=>({...current,threads:next,activeId:current.activeId===id?next[0].id:current.activeId}))
  }
  const askFromBank=(q:Question)=>{
   setView('chat')
@@ -118,7 +121,7 @@ export default function Raiva(){
   setWorkspace(current=>{
    const exists=current.threads.some(t=>t.id===threadId)
    const updated=current.threads.map(t=>t.id===threadId?{...t,title:t.messages.length?t.title:content.slice(0,34),updated:Date.now(),messages:nextMessages}:t)
-   return{threads:exists?updated:[{...thread,title:content.slice(0,34),updated:Date.now(),messages:nextMessages},...updated],activeId:threadId}
+   return{...current,threads:exists?updated:[{...thread,title:messageContent.slice(0,34),updated:Date.now(),messages:nextMessages},...updated],activeId:threadId}
   })
   setPrompt('');setAttachment(null);setError('');setBusy(true)
   const matches=rankedQuestions(messageContent,'all').slice(0,5)
