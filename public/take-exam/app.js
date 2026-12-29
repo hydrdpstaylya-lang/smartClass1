@@ -12,7 +12,8 @@ const state = {
   timer: null,
   saveTimer: null,
   saving: false,
-  saveQueued: false
+  saveQueued: false,
+  integrityLastSent: {}
 };
 const storageKey = code => 'smartclass.online-exam.' + code;
 
@@ -32,7 +33,8 @@ async function api(path, options = {}) {
     credentials: 'same-origin',
     cache: 'no-store',
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
-    signal: AbortSignal.timeout(20000)
+    signal: AbortSignal.timeout(20000),
+    keepalive: options.keepalive === true
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || 'ارتباط با سرور برقرار نشد.');
@@ -67,6 +69,7 @@ async function lookupExam(code) {
     status === 'scheduled' ? 'شروع آزمون: ' + formatDate(state.exam.startsAt) :
     'مهلت شرکت در این آزمون پایان یافته است.';
   $('candidate-form').hidden = status !== 'open';
+  $('integrity-disclosure').hidden = !state.exam.integrityMonitoring;
   $('exam-summary').hidden = false;
   $('join-card').classList.add('loaded');
   notice(result.message || '');
@@ -87,6 +90,21 @@ $('lookup-form').addEventListener('submit', async event => {
   } finally {
     setButtons(false);
   }
+});
+function recordIntegrityEvent(type) {
+  if (!state.attemptToken || !state.exam?.integrityMonitoring || state.submitting) return;
+  const now = Date.now();
+  if (now - Number(state.integrityLastSent[type] || 0) < 4000) return;
+  state.integrityLastSent[type] = now;
+  void api('/api/exams/' + state.code + '/integrity', {
+    method: 'POST', token: state.attemptToken, body: {type}, keepalive: true
+  }).catch(() => {});
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') recordIntegrityEvent('tab_hidden');
+});
+window.addEventListener('blur', () => {
+  if (document.visibilityState !== 'hidden') recordIntegrityEvent('window_blur');
 });
 function loadLocalSession() {
   try {
