@@ -299,3 +299,39 @@ test('weighted question points are applied to auto-score, manual grade, and fina
   assert.equal(graded.data.percent,94);
  }finally{state.db.close();}
 });
+
+test('integrity monitoring records only disclosed focus events for enabled exams',async()=>{
+ const state=setup();
+ try{
+  const base='/api/teacher-exams/'+examId;
+  const published=await invoke(state.route,base+'/publish','POST',{durationMinutes:0,integrityMonitoring:true},state.token);
+  const code=published.data.publication.code,publicPath='/api/exams/'+code;
+  const metadata=await invoke(state.route,publicPath);
+  assert.equal(metadata.data.exam.integrityMonitoring,true);
+  const started=await invoke(state.route,publicPath+'/start','POST',{studentName:'دانش‌آموز نمونه',className:'هفتم الف'});
+  const first=await invoke(state.route,publicPath+'/integrity','POST',{type:'tab_hidden'},started.data.attemptToken);
+  assert.equal(first.status,202);assert.equal(first.data.accepted,1);
+  const duplicate=await invoke(state.route,publicPath+'/integrity','POST',{type:'tab_hidden'},started.data.attemptToken);
+  assert.equal(duplicate.status,202);assert.equal(duplicate.data.accepted,0);
+  await assert.rejects(()=>invoke(state.route,publicPath+'/integrity','POST',{type:'screenshot'},started.data.attemptToken),error=>error&&error.status===400);
+  const submitted=await invoke(state.route,publicPath+'/submit','POST',{answers:{'0':{type:'choice',choiceId:1},'1':'۴ + ۴ + ۴'}},started.data.attemptToken);
+  assert.equal(submitted.status,200);
+  const results=await invoke(state.route,base+'/results','GET',undefined,state.token);
+  assert.equal(results.data.results[0].integrity_events,1);
+  const detail=await invoke(state.route,base+'/results/'+results.data.results[0].id,'GET',undefined,state.token);
+  assert.equal(detail.data.submission.integrityEvents.length,1);
+  assert.equal(detail.data.submission.integrityEvents[0].event_type,'tab_hidden');
+ }finally{state.db.close();}
+});
+
+test('integrity events are rejected when monitoring is disabled',async()=>{
+ const state=setup();
+ try{
+  const base='/api/teacher-exams/'+examId;
+  const published=await invoke(state.route,base+'/publish','POST',{durationMinutes:0},state.token);
+  const publicPath='/api/exams/'+published.data.publication.code;
+  const started=await invoke(state.route,publicPath+'/start','POST',{studentName:'دانش‌آموز نمونه'});
+  const response=await invoke(state.route,publicPath+'/integrity','POST',{type:'tab_hidden'},started.data.attemptToken);
+  assert.equal(response.status,403);
+ }finally{state.db.close();}
+});
