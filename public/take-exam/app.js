@@ -24,6 +24,7 @@ const state = {
   recordingUploadPromise: null,
   recordingBytes: 0,
   recordingId: '',
+  recordingUploadUrl: '',
   recordingExisting: null,
   recordingMaxBytes: 104857600
 };
@@ -136,7 +137,7 @@ window.addEventListener('blur', () => {
 });
 function chooseRecordingMimeType() {
   if (!window.MediaRecorder) return '';
-  const options = ['video/webm;codecs=vp8,opus','video/webm;codecs=vp9,opus','video/webm','video/mp4'];
+  const options = ['video/webm','video/mp4'];
   return options.find(type => MediaRecorder.isTypeSupported(type)) || '';
 }
 function setRecordingStatus(message, failed = false) {
@@ -195,6 +196,16 @@ async function requestScreenRecording() {
     state.recordingStream = stream;
     state.recordingMimeType = mimeType;
     state.recordingScope = stream.getAudioTracks().length ? 'screen_and_system_audio' : 'screen_only';
+    setRecordingStatus('مجوز دستگاه دریافت شد؛ در حال ثبت اجازه و آماده‌سازی فضای خصوصی…');
+    const init = await api('/api/exams/' + state.code + '/recording-init', {
+      method: 'POST',
+      token: state.attemptToken,
+      body: {consent: true, mimeType, scope: state.recordingScope}
+    });
+    state.recordingId = init.recordingId;
+    state.recordingUploadUrl = init.uploadUrl;
+    state.recordingExisting = 'uploading';
+    state.recordingMaxBytes = Math.min(104857600, Number(init.maxBytes) || 104857600);
     state.recordingChunks = [];
     state.recordingBytes = 0;
     state.recordingStartedAt = Date.now();
@@ -232,6 +243,12 @@ async function requestScreenRecording() {
     if (state.recordingStream) state.recordingStream.getTracks().forEach(track => track.stop());
     state.recordingStream = null;
     state.recorder = null;
+    if (state.recordingId) {
+      void api('/api/exams/' + state.code + '/recording-failed', {method:'POST',token:state.attemptToken,body:{recordingId:state.recordingId}}).catch(() => {});
+      state.recordingId = '';
+      state.recordingUploadUrl = '';
+      state.recordingExisting = 'failed';
+    }
     $('recording-start-button').disabled = false;
     const message = error && error.name === 'NotAllowedError'
       ? 'مجوز ضبط پذیرفته نشد یا اشتراک‌گذاری لغو شد؛ آزمون بدون ضبط ادامه پیدا می‌کند.'
@@ -248,14 +265,8 @@ async function uploadFinishedRecording() {
     if (blob.size < 1024) throw new Error('فایل ضبط‌شده برای ذخیره‌سازی معتبر نیست.');
     if (blob.size > state.recordingMaxBytes) throw new Error('حجم ویدئو از سقف ۱۰۰ مگابایت بیشتر است.');
     setRecordingStatus('ضبط پایان یافت؛ فایل در فضای خصوصی بارگذاری می‌شود…');
-    const init = await api('/api/exams/' + state.code + '/recording-init', {
-      method: 'POST',
-      token: state.attemptToken,
-      body: {consent: true, mimeType, scope: state.recordingScope}
-    });
-    state.recordingId = init.recordingId;
-    state.recordingExisting = 'uploading';
-    const uploaded = await fetch(init.uploadUrl, {
+    if (!state.recordingId || !state.recordingUploadUrl) throw new Error('مجوز یا نشانی امن بارگذاری ثبت نشده است.');
+    const uploaded = await fetch(state.recordingUploadUrl, {
       method: 'PUT',
       headers: {'Content-Type': mimeType},
       body: blob,
@@ -265,9 +276,10 @@ async function uploadFinishedRecording() {
     await api('/api/exams/' + state.code + '/recording-complete', {
       method: 'POST',
       token: state.attemptToken,
-      body: {recordingId: init.recordingId, sizeBytes: blob.size, durationSeconds}
+      body: {recordingId: state.recordingId, sizeBytes: blob.size, durationSeconds}
     });
     state.recordingExisting = 'ready';
+    state.recordingUploadUrl = '';
     setRecordingStatus('ویدئو با موفقیت در آرشیو خصوصی مدرسه ثبت شد؛ فقط آموزگار مجاز و مدیر می‌توانند آن را ببینند.');
   } catch (error) {
     if (state.recordingId) {
@@ -281,6 +293,7 @@ async function uploadFinishedRecording() {
     if (state.recordingStream) state.recordingStream.getTracks().forEach(track => track.stop());
     state.recordingStream = null;
     state.recorder = null;
+    state.recordingUploadUrl = '';
     state.recordingChunks = [];
     state.recordingBytes = 0;
     $('recording-active-indicator').hidden = true;
