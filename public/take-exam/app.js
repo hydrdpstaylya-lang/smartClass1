@@ -385,7 +385,7 @@ function showResult(result, showResults) {
   } else if (!result) {
     $('result-message').textContent = 'پاسخ‌ها ثبت شد. نتیجه در حال آماده‌سازی است.';
   } else if (result.needsReview) {
-    $('result-message').textContent = 'بخش چهارگزینه‌ای تصحیح شد؛ پاسخ‌های کوتاه برای بررسی به آموزگار ارسال شده‌اند.';
+    $('result-message').textContent = 'سؤال‌های چهارگزینه‌ای، درست/نادرست و جای خالی خودکار تصحیح شدند؛ پاسخ‌های تشریحی برای بررسی به آموزگار ارسال شده‌اند.';
     score.hidden = false;
     score.textContent = 'نمرهٔ خودکار: ' + fa(result.autoScore) + ' از ' + fa(result.maxScore);
   } else {
