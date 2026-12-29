@@ -48,3 +48,30 @@ alter table public.sc_exam_publications enable row level security;
 alter table public.sc_exam_submissions enable row level security;
 revoke all on public.sc_exam_publications, public.sc_exam_submissions from public, anon, authenticated;
 grant all on public.sc_exam_publications, public.sc_exam_submissions to service_role;
+
+-- Privacy-respecting activity telemetry. These records are context for teacher review,
+-- not an automatic cheating verdict. No camera, microphone, or screen recording is collected.
+alter table public.sc_exam_submissions
+  add column if not exists last_activity bigint not null default 0;
+
+update public.sc_exam_submissions
+set last_activity = coalesce(submitted_at, started_at)
+where last_activity = 0;
+
+create table if not exists public.sc_exam_events (
+  id uuid primary key,
+  publication_id uuid not null references public.sc_exam_publications(id) on delete cascade,
+  submission_id uuid not null references public.sc_exam_submissions(id) on delete cascade,
+  event_type text not null check (event_type in ('visibility_hidden', 'offline', 'online')),
+  created bigint not null
+);
+
+create index if not exists sc_exam_events_publication
+  on public.sc_exam_events(publication_id, created desc);
+
+create index if not exists sc_exam_events_submission
+  on public.sc_exam_events(submission_id, created desc);
+
+alter table public.sc_exam_events enable row level security;
+revoke all on public.sc_exam_events from public, anon, authenticated;
+grant all on public.sc_exam_events to service_role;
