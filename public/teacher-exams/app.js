@@ -1,6 +1,8 @@
 import {printDocument,exportText} from './print.js';
 const $=id=>document.getElementById(id),fa=n=>Number(n).toLocaleString('fa-IR');
 const form=$('config'),grades=['اول','دوم','سوم','چهارم','پنجم','ششم','هفتم','هشتم','نهم'];
+const cognitiveLabels={remember:'یادآوری',understand:'درک و فهم',apply:'کاربرد',analyze:'تحلیل',evaluate:'ارزشیابی',create:'تفکر خلاق'};
+const typeLabels={choice:'چهارگزینه‌ای',short:'پاسخ تشریحی',boolean:'درست / نادرست',fill:'جای خالی'};
 let user=null,draft=null,savedId=null,revision=0,dirty=false,editing=false,showAnswers=false,busy=false,pending=false,controller=null,exams=[],publication=null,bankQuestions=[];
 const bankSelected=new Set();
 const elem=(tag,options={})=>{const node=document.createElement(tag);for(const [key,value]of Object.entries(options))if(key==='text')node.textContent=value;else if(key==='class')node.className=value;else node[key]=value;return node;};
@@ -39,31 +41,42 @@ function field(label,value,onInput,{maxLength=600,rows=2}={}){
 }
 function render(){
  const doc=$('document');doc.replaceChildren();doc.hidden=!draft;$('empty').hidden=!!draft;if(!draft){updateControls();return;}
+ doc.classList.remove('paper-border-none','paper-border-thin','paper-border-double','paper-border-classic');
+ doc.classList.add('paper-border-'+(draft.pageBorder||'thin'));
+ doc.style.setProperty('--paper-font-family',draft.printFont==='tahoma'?'Tahoma,sans-serif':'Vazirmatn,Tahoma,sans-serif');
+ doc.style.setProperty('--paper-padding',({compact:'27px 30px',normal:'38px 42px',wide:'48px 50px'})[draft.pageMargin]||'38px 42px');
  const head=elem('header',{class:'paper-heading'});head.append(elem('span',{text:'آزمون کلاسی · پیش‌نویس آموزگار'}));
  if(editing){const title=elem('input',{class:'title-editor',value:draft.title,maxLength:120});title.setAttribute('aria-label','ویرایش عنوان آزمون');title.oninput=()=>{draft.title=title.value;changed();};head.append(title);}else head.append(elem('h2',{text:draft.title}));
  head.append(elem('p',{text:`${draft.subject} · پایهٔ ${grades[draft.grade-1]} · ${fa(draft.count)} سؤال`}));
- const student=elem('div',{class:'paper-student'});for(const text of ['نام و نام خانوادگی: ………………………','کلاس: …………','تاریخ: ……………'])student.append(elem('span',{text}));head.append(student);doc.append(head);
+ doc.append(head);
+ if(draft.showMetadataTable!==false){const table=elem('table',{class:'paper-meta-table'}),body=elem('tbody');const addRow=pairs=>{const tr=elem('tr');for(const pair of pairs)tr.append(elem('th',{text:pair[0]}),elem('td',{text:pair[1]}));body.append(tr);};addRow([['نام و نام خانوادگی','................................'],['کلاس','................'],['تاریخ','...............']]);addRow([['مدت آزمون','...............'],['نمره','...............'],['تعداد سؤال',fa(draft.questions.length)]]);table.append(body);doc.append(table);}
  const toggle=elem('label',{class:'answers-switch'}),check=elem('input',{type:'checkbox',checked:showAnswers});check.onchange=()=>{showAnswers=check.checked;render();};toggle.append(check,elem('span',{text:'نمایش پاسخ‌ها در پیش‌نمایش آموزگار'}));doc.append(toggle);
+ if(draft.showBlueprint!==false){const table=elem('table',{class:'blueprint-table'}),caption=elem('caption',{text:'جدول مهارت‌ها و سطح شناختی آزمون'}),thead=elem('thead'),headRow=elem('tr');['ردیف','مهارت مورد سنجش','سطح شناختی','بارم'].forEach(label=>headRow.append(elem('th',{text:label})));thead.append(headRow);const tbody=elem('tbody');draft.questions.forEach((question,index)=>{const tr=elem('tr');[fa(index+1),question.skill||draft.topic,cognitiveLabels[question.cognitiveLevel]||'کاربرد','۱'].forEach(value=>tr.append(elem('td',{text:value})));tbody.append(tr);});table.append(caption,thead,tbody);doc.append(table);}
+ const questionList=elem('div',{class:'preview-question-list'});questionList.classList.toggle('two-columns',Number(draft.questionColumns)===2);
  draft.questions.forEach((question,index)=>{
-  const row=elem('section',{class:'question'});row.append(elem('span',{class:'question-kind',text:`سؤال ${fa(index+1)} · ${question.type==='choice'?'چهارگزینه‌ای':'پاسخ کوتاه'}`}));
+  const row=elem('section',{class:'question'});row.append(elem('span',{class:'question-kind',text:`سؤال ${fa(index+1)} · ${typeLabels[question.type]||question.type}`}));row.append(elem('small',{class:'question-skill',text:(question.skill||draft.topic)+' · '+(cognitiveLabels[question.cognitiveLevel]||'کاربرد')}));
   if(editing){
    const editor=elem('div',{class:'question-editor'});editor.append(field('صورت سؤال',question.prompt,value=>question.prompt=value));
    if(question.type==='choice'){
     question.options.forEach((option,j)=>{const label=elem('label',{class:'option-editor',text:['الف','ب','پ','ت'][j]}),input=elem('input',{value:option,maxLength:220});input.setAttribute('aria-label',`گزینهٔ ${['الف','ب','پ','ت'][j]} سؤال ${fa(index+1)}`);input.oninput=()=>{question.options[j]=input.value;changed();};label.append(input);editor.append(label);});
     const label=elem('label',{class:'field',text:'گزینهٔ درست'}),select=elem('select');question.options.forEach((_option,j)=>select.append(elem('option',{value:String(j),text:['الف','ب','پ','ت'][j]})));select.value=String(question.correctIndex);select.onchange=()=>{question.correctIndex=Number(select.value);changed();};label.append(select);editor.append(label);
-   }else editor.append(field('پاسخ نمونه',question.answer,value=>question.answer=value,{maxLength:1000}));
-   editor.append(field('توضیح پاسخ (اختیاری)',question.explanation,value=>question.explanation=value));row.append(editor);
+   }else if(question.type==='boolean'){const label=elem('label',{class:'field',text:'پاسخ درست'}),select=elem('select');select.append(elem('option',{value:'true',text:'درست'}),elem('option',{value:'false',text:'نادرست'}));select.value=String(question.correctValue);select.onchange=()=>{question.correctValue=select.value==='true';changed();};label.append(select);editor.append(label);}
+   else editor.append(field(question.type==='fill'?'پاسخ جای خالی':'پاسخ نمونه',question.answer,value=>question.answer=value,{maxLength:1000}));
+   editor.append(field('توضیح پاسخ (اختیاری)',question.explanation,value=>question.explanation=value));editor.append(field('مهارت مورد سنجش',question.skill||draft.topic,value=>question.skill=value,{maxLength:120}));
+   const level=elem('label',{class:'field',text:'سطح شناختی'}),levelSelect=elem('select');Object.entries(cognitiveLabels).forEach(([value,label])=>levelSelect.append(elem('option',{value,text:label})));levelSelect.value=question.cognitiveLevel||'apply';levelSelect.onchange=()=>{question.cognitiveLevel=levelSelect.value;changed();};level.append(levelSelect);editor.append(level);row.append(editor);
   }else{
    const heading=elem('div',{class:'question-top'});heading.append(elem('span',{class:'question-no',text:fa(index+1)+'.'}),elem('h3',{text:question.prompt}));row.append(heading);
-   if(question.type==='choice'){const options=elem('ol',{class:'options'});question.options.forEach((option,j)=>{const item=elem('li');item.append(elem('span',{class:'option-letter',text:['الف','ب','پ','ت'][j]}),elem('span',{text:option}));options.append(item);});row.append(options);}else row.append(elem('div',{class:'answer-space'}));
-   if(showAnswers){const answer=elem('div',{class:'teacher-answer',text:'پاسخ: '+(question.type==='choice'?`${['الف','ب','پ','ت'][question.correctIndex]}) ${question.options[question.correctIndex]}`:question.answer)});if(question.explanation)answer.append(elem('small',{text:question.explanation}));row.append(answer);}
+   if(question.type==='choice'){const options=elem('ol',{class:'options'});question.options.forEach((option,j)=>{const item=elem('li');item.append(elem('span',{class:'option-letter',text:['الف','ب','پ','ت'][j]}),elem('span',{text:option}));options.append(item);});row.append(options);}
+   else if(question.type==='boolean'){const options=elem('ol',{class:'options'});['درست','نادرست'].forEach((label,j)=>{const item=elem('li');item.append(elem('span',{class:'option-letter',text:j===0?'الف':'ب'}),elem('span',{text:label}));options.append(item);});row.append(options);}else row.append(elem('div',{class:'answer-space'}));
+   if(showAnswers){const answerText=question.type==='choice'?`${['الف','ب','پ','ت'][question.correctIndex]}) ${question.options[question.correctIndex]}`:question.type==='boolean'?(question.correctValue?'درست':'نادرست'):question.answer;const answer=elem('div',{class:'teacher-answer',text:'پاسخ: '+answerText});if(question.explanation)answer.append(elem('small',{text:question.explanation}));row.append(answer);}
   }
-  doc.append(row);
+  questionList.append(row);
  });
+ doc.append(questionList);
  $('output-note').textContent=draft.reference?'سؤال‌ها از متن مرجع درخواست شده‌اند؛ تطبیق نهایی با آموزگار است.':'پاسخ‌نامه جدا از برگهٔ دانش‌آموز چاپ می‌شود.';updateControls();
 }
-function spec(){const values=new FormData(form);return {title:values.get('title'),topic:values.get('topic'),subject:values.get('subject'),grade:Number(values.get('grade')),count:Number(values.get('count')),difficulty:values.get('difficulty'),kind:values.get('kind'),reference:values.get('reference')};}
-function applySpec(exam){for(const name of ['title','topic','subject','grade','count','difficulty','reference'])form.elements.namedItem(name).value=String(exam[name]);form.querySelector(`input[name="kind"][value="${exam.kind}"]`).checked=true;$('source-count').textContent=fa(exam.reference.length)+' / ۶۰۰۰';}
+function spec(){const values=new FormData(form);return {title:values.get('title'),topic:values.get('topic'),subject:values.get('subject'),grade:Number(values.get('grade')),count:Number(values.get('count')),difficulty:values.get('difficulty'),kind:values.get('kind'),reference:values.get('reference'),thinkingStyle:values.get('thinkingStyle'),printFont:values.get('printFont'),pageMargin:values.get('pageMargin'),pageBorder:values.get('pageBorder'),questionColumns:Number(values.get('questionColumns')),showMetadataTable:values.get('showMetadataTable')==='on',showBlueprint:values.get('showBlueprint')==='on'};}
+function applySpec(exam){const defaults={thinkingStyle:'balanced',printFont:'vazirmatn',pageMargin:'normal',pageBorder:'thin',questionColumns:1,showMetadataTable:true,showBlueprint:true};const value={...defaults,...exam};for(const name of ['title','topic','subject','grade','count','difficulty','reference','thinkingStyle','printFont','pageMargin','pageBorder','questionColumns'])form.elements.namedItem(name).value=String(value[name]??'');form.elements.namedItem('showMetadataTable').checked=value.showMetadataTable!==false;form.elements.namedItem('showBlueprint').checked=value.showBlueprint!==false;form.querySelector(`input[name="kind"][value="${exam.kind}"]`).checked=true;$('source-count').textContent=fa((exam.reference||'').length)+' / ۶۰۰۰';}
 function mayReplace(){return !dirty||!draft||confirm('آزمون فعلی تغییر ذخیره‌نشده دارد. بدون ذخیره ادامه می‌دهی؟');}
 form.addEventListener('submit',async event=>{
  event.preventDefault();if(busy||pending||!form.reportValidity()||!mayReplace())return;
@@ -420,7 +433,7 @@ window.addEventListener('message',event=>{if(event.origin===location.origin&&eve
 window.addEventListener('focus',()=>{if(user)void verifyAccount().catch(error=>notify(error.message,true));});
 window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
 async function init(){
- try{const data=await refreshHistory();for(const subject of data.subjects)form.elements.namedItem('subject').append(elem('option',{value:subject,text:subject}));grades.forEach((grade,i)=>form.elements.namedItem('grade').append(elem('option',{value:String(i+1),text:grade})));for(let i=2;i<=10;i++)form.elements.namedItem('count').append(elem('option',{value:String(i),text:fa(i)+' سؤال'}));form.elements.namedItem('grade').value='3';form.elements.namedItem('count').value='5';$('identity').textContent=user.name+' · '+(user.role==='admin'?'مدیر':'آموزگار');$('workbench').hidden=false;$('access').hidden=true;updateControls();}
+ try{const data=await refreshHistory();for(const subject of data.subjects)form.elements.namedItem('subject').append(elem('option',{value:subject,text:subject}));grades.forEach((grade,i)=>form.elements.namedItem('grade').append(elem('option',{value:String(i+1),text:grade})));for(let i=2;i<=20;i++)form.elements.namedItem('count').append(elem('option',{value:String(i),text:fa(i)+' سؤال'}));form.elements.namedItem('grade').value='3';form.elements.namedItem('count').value='5';$('identity').textContent=user.name+' · '+(user.role==='admin'?'مدیر':'آموزگار');$('workbench').hidden=false;$('access').hidden=true;updateControls();}
  catch(error){if(!user)lock(error.message);else notify(error.message,true);}
 }
 void init();
