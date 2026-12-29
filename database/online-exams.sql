@@ -34,7 +34,7 @@ create table if not exists public.sc_exam_submissions(
   manual_scores jsonb not null default '{}'::jsonb,
   auto_score numeric not null default 0,
   manual_score numeric not null default 0,
-  max_score integer not null,
+  max_score numeric not null,
   status text not null default 'in_progress' check (status in ('in_progress','needs_review','graded')),
   elapsed_seconds integer not null default 0
 );
@@ -48,3 +48,6 @@ alter table public.sc_exam_publications enable row level security;
 alter table public.sc_exam_submissions enable row level security;
 revoke all on public.sc_exam_publications, public.sc_exam_submissions from public, anon, authenticated;
 grant all on public.sc_exam_publications, public.sc_exam_submissions to service_role;
+
+-- Upgrade existing installations so fractional total marks are preserved.
+alter table public.sc_exam_submissions alter column max_score type numeric using max_score::numeric;
