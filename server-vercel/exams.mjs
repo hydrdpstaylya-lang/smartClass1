@@ -185,7 +185,7 @@ export async function exams(req,res,path){
    const found=await db('sc_exam_submissions','select=*&id='+eq(submissionId)+'&publication_id='+eq(existing.id)+'&limit=1'),row=found[0];
    if(!row||row.status==='in_progress')throw new ApiError(404,'پاسخ ثبت‌شده پیدا نشد.');
    const exam=validateExam(existing.exam_body||examRecord.body),answers=row.answers||{},manualScores=row.manual_scores||{};
-   const questions=exam.questions.map((q,index)=>({index,type:q.type,prompt:q.prompt,answer:q.type==='choice'?answers[String(index)]?.choiceId??null:answers[String(index)]||'',correctIndex:q.type==='choice'?q.correctIndex:null,expectedAnswer:q.type==='short'?q.answer:null,manualScore:Object.hasOwn(manualScores,String(index))?manualScores[String(index)]:null,explanation:q.explanation||''}));
+   const questions=exam.questions.map((q,index)=>({index,type:q.type,prompt:q.prompt,answer:q.type==='choice'?answers[String(index)]?.choiceId??null:answers[String(index)]||'',options:q.type==='choice'?q.options:null,correctIndex:q.type==='choice'?q.correctIndex:null,expectedAnswer:q.type==='short'?q.answer:null,manualScore:Object.hasOwn(manualScores,String(index))?manualScores[String(index)]:null,explanation:q.explanation||''}));
    return send(res,200,{submission:{id:row.id,studentName:row.student_name,className:row.class_name,submittedAt:row.submitted_at,elapsedSeconds:row.elapsed_seconds,autoScore:row.auto_score,manualScore:row.manual_score,maxScore:row.max_score,status:row.status,questions}});
   }
   if(action==='results'&&method==='POST'&&submissionId&&gradeAction==='grade'){
