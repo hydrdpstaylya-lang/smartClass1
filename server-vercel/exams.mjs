@@ -53,18 +53,20 @@ function bankQuestion(value){
  const cognitiveLevel=value.cognitiveLevel??'apply';
  if(!['remember','understand','apply','analyze','evaluate','create'].includes(cognitiveLevel))fail(400,'سطح شناختی سؤال بانک معتبر نیست.');
  const skill=clean(value.skill??'',0,120,'مهارت سؤال');
+ const points=value.points==null?1:value.points;
+ if(typeof points!=='number'||!Number.isFinite(points)||points<0.25||points>10||Math.abs(points*4-Math.round(points*4))>1e-8)fail(400,'بارم سؤال بانک معتبر نیست.');
  if(type==='choice'){
   if(!Array.isArray(value.options)||value.options.length!==4)fail(400,'سؤال چهارگزینه‌ای باید چهار گزینه داشته باشد.');
   const options=value.options.map(option=>clean(option,1,220,'گزینه'));
   if(new Set(options.map(option=>option.normalize('NFKC').trim())).size!==4)fail(400,'گزینه‌های سؤال باید متفاوت باشند.');
   if(!Number.isInteger(value.correctIndex)||value.correctIndex<0||value.correctIndex>3)fail(400,'گزینهٔ درست معتبر نیست.');
-  return {type,prompt,options,correctIndex:value.correctIndex,explanation,skill,cognitiveLevel};
+  return {type,prompt,options,correctIndex:value.correctIndex,explanation,skill,cognitiveLevel,points};
  }
  if(type==='boolean'){
   if(typeof value.correctValue!=='boolean')fail(400,'پاسخ درست/نادرست باید درست یا نادرست باشد.');
-  return {type,prompt,correctValue:value.correctValue,explanation,skill,cognitiveLevel};
+  return {type,prompt,correctValue:value.correctValue,explanation,skill,cognitiveLevel,points};
  }
- return {type,prompt,answer:clean(value.answer,1,1000,type==='fill'?'پاسخ جای خالی':'پاسخ نمونه'),explanation,skill,cognitiveLevel};
+ return {type,prompt,answer:clean(value.answer,1,1000,type==='fill'?'پاسخ جای خالی':'پاسخ نمونه'),explanation,skill,cognitiveLevel,points};
 }
 const bankKey=prompt=>prompt.normalize('NFKC').toLocaleLowerCase('fa').replace(/[\s\p{P}]/gu,'');
 
