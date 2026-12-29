@@ -165,6 +165,12 @@ export async function exams(req,res,path){
    if(b.revision!==record.revision)throw new ApiError(409,'نسخه آزمون تغییر کرده است.');
    const updated=await db('sc_teacher_exams','id='+eq(record.id)+'&owner='+eq(u.id)+'&revision='+eq(b.revision),'PATCH',{title:exam.title,subject:exam.subject,grade:exam.grade,count:exam.count,body:exam,revision:b.revision+1,updated:now});
    if(!updated.length)throw new ApiError(409,'نسخه آزمون تغییر کرده است.');
+   // A published exam is an immutable student-facing version. Close its link
+   // when the teacher edits the saved exam so new submissions cannot mix with
+   // answers collected against the previous question set.
+   if(existingRows[0]?.active){
+    await db('sc_exam_publications','id='+eq(existingRows[0].id)+'&owner='+eq(u.id),'PATCH',{active:false,updated:now});
+   }
    return send(res,200,{id:record.id,revision:b.revision+1});
   }
   const id=randomUUID();await db('sc_teacher_exams','','POST',{id,owner:u.id,title:exam.title,subject:exam.subject,grade:exam.grade,count:exam.count,body:exam,created:now,updated:now,revision:1});
