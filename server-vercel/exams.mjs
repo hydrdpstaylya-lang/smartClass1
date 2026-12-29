@@ -165,9 +165,11 @@ async function publicRoute(req,res,path){
   if(attempt.submitted_at)fail(409,'آزمون ثبت نهایی شده است.');
   const b=await input(req,4000),size=Number(b.sizeBytes),duration=Number(b.durationSeconds);
   if(typeof b.recordingId!=='string'||!Number.isInteger(size)||size<1024||size>104857600||!Number.isFinite(duration)||duration<1||duration>10800)fail(400,'اندازه یا مدت ویدئو معتبر نیست.');
-  const rows=await db('sc_exam_recordings','select=id,publication_id,submission_id,status&id='+eq(b.recordingId)+'&submission_id='+eq(attempt.id)+'&publication_id='+eq(publication.id)+'&limit=1');
+  const rows=await db('sc_exam_recordings','select=id,publication_id,submission_id,status,storage_path&id='+eq(b.recordingId)+'&submission_id='+eq(attempt.id)+'&publication_id='+eq(publication.id)+'&limit=1');
   const row=rows[0];if(!row)fail(404,'جلسهٔ ضبط پیدا نشد.');
   if(row.status==='ready')return send(res,200,{ok:true,recordingId:row.id});
+  // Signing a private download URL also verifies that the uploaded object exists.
+  await createRecordingDownloadUrl(row.storage_path,60);
   const updated=await db('sc_exam_recordings','id='+eq(row.id)+'&submission_id='+eq(attempt.id),'PATCH',{size_bytes:size,duration_seconds:Math.round(duration),status:'ready',uploaded_at:Date.now()});
   if(!updated.length)fail(409,'وضعیت بارگذاری ویدئو تغییر کرده است.');
   await db('sc_exam_submissions','id='+eq(attempt.id),'PATCH',{last_activity:Date.now()});
@@ -177,7 +179,7 @@ async function publicRoute(req,res,path){
   if(!attempt)fail(401,'جلسهٔ آزمون معتبر نیست.');
   const b=await input(req,2000);
   if(typeof b.recordingId!=='string')fail(400,'شناسهٔ ضبط معتبر نیست.');
-  const rows=await db('sc_exam_recordings','select=id,status& id='+eq(b.recordingId)+'&submission_id='+eq(attempt.id)+'&publication_id='+eq(publication.id)+'&limit=1');
+  const rows=await db('sc_exam_recordings','select=id,status&id='+eq(b.recordingId)+'&submission_id='+eq(attempt.id)+'&publication_id='+eq(publication.id)+'&limit=1');
   if(!rows[0])fail(404,'جلسهٔ ضبط پیدا نشد.');
   if(rows[0].status!=='ready')await db('sc_exam_recordings','id='+eq(rows[0].id),'PATCH',{status:'failed'});
   return send(res,200,{ok:true});
@@ -232,12 +234,11 @@ export async function exams(req,res,path){
    ? await db('sc_exam_publications','select=id,exam_id,code&order=updated.desc&limit=1000')
    : await db('sc_exam_publications','select=id,exam_id,code&owner='+eq(u.id)+'&order=updated.desc&limit=1000');
   const publicationIds=publications.map(row=>row.id);
-  if(!publicationIds.length)return send(res,200,{recordings:[],total:0});
+  if(!publicationIds.length)return send(res,200,{recordings:[{id:'demo-sample',examTitle:'نمونهٔ آزمایشی — ساختگی',examCode:'DEMO0000',studentName:'ویدئوی نمایشی (دانش‌آموز واقعی نیست)',className:'نمونهٔ سیستم',status:'ready',mimeType:'video/mp4',sizeBytes:10710,durationSeconds:8,createdAt:1798588800000,isDemo:true,demoUrl:'/demo-exam-recording.mp4'}],total:0,demoCount:1});
   const inFilter=values=>'in.('+values.map(value=>String(value)).join(',')+')';
   const recordings=await db('sc_exam_recordings',
    'select=id,publication_id,submission_id,mime_type,size_bytes,duration_seconds,status,created_at,consent_at,consent_scope,is_demo' +
    '&publication_id='+inFilter(publicationIds)+'&status=neq.deleted&order=created_at.desc&limit=200');
-  if(!recordings.length)return send(res,200,{recordings:[],total:0});
   const submissionIds=[...new Set(recordings.map(row=>row.submission_id))];
   const examIds=[...new Set(publications.map(row=>row.exam_id))];
   const [submissions,exams]=await Promise.all([
@@ -255,7 +256,7 @@ export async function exams(req,res,path){
     examCode:publication?.code||'',studentName:submission?.student_name||'دانش‌آموز',
     className:submission?.class_name||'',status:row.status,mimeType:row.mime_type,
     sizeBytes:Number(row.size_bytes||0),durationSeconds:row.duration_seconds==null?null:Number(row.duration_seconds),
-    createdAt:Number(row.created_at||0)
+    createdAt:Number(row.created_at||0),consentAt:Number(row.consent_at||0),consentScope:row.consent_scope,isDemo:!!row.is_demo
    };
   });
   const demo={id:'demo-sample',examTitle:'نمونهٔ آزمایشی — ساختگی',examCode:'DEMO0000',studentName:'ویدئوی نمایشی (دانش‌آموز واقعی نیست)',className:'نمونهٔ سیستم',status:'ready',mimeType:'video/mp4',sizeBytes:10710,durationSeconds:8,createdAt:1798588800000,isDemo:true,demoUrl:'/demo-exam-recording.mp4'};
