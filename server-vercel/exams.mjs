@@ -53,7 +53,7 @@ async function publicRoute(req,res,path){
  const publication=found[0];if(!publication)fail(404,'آزمون با این کد پیدا نشد.');
  const rows=await db('sc_teacher_exams','select=id,title,subject,grade,body&id='+eq(publication.exam_id)+'&limit=1');
  const examRow=rows[0];if(!examRow)fail(404,'آزمون دیگر در دسترس نیست.');
- const exam=validateExam(examRow.body);
+ const exam=validateExam(publication.exam_body||examRow.body);
  const state=statusOf(publication),metadata={title:exam.title,subject:exam.subject,grade:exam.grade,count:exam.questions.length,durationMinutes:publication.duration_minutes,startsAt:publication.start_at||null,endsAt:publication.end_at||null,state,showResults:!!publication.show_results};
  const token=String(req.headers['x-exam-attempt']||'');
  let attempt=null;
@@ -75,7 +75,18 @@ async function publicRoute(req,res,path){
  }
  if(action==='attempt'&&req.method==='GET'){
   if(!attempt)fail(401,'جلسهٔ آزمون پیدا نشد؛ کد را دوباره وارد کن.');
-  return send(res,200,{submitted:!!attempt.submitted_at,deadlineAt:attempt.deadline_at,startedAt:attempt.started_at,exam:{...metadata,questions:attempt.presentation},result:studentResult(attempt,publication)});
+  return send(res,200,{submitted:!!attempt.submitted_at,deadlineAt:attempt.deadline_at,startedAt:attempt.started_at,exam:{...metadata,questions:attempt.presentation},result:studentResult(attempt,publication),answers:attempt.answers||{}});
+ }
+ if(action==='attempt'&&req.method==='PUT'){
+  if(!attempt)fail(401,'جلسهٔ آزمون پیدا نشد؛ کد را دوباره وارد کن.');
+  if(attempt.submitted_at)fail(409,'پاسخ‌های این آزمون قبلاً ثبت نهایی شده‌اند.');
+  const now=Date.now();if(attempt.deadline_at&&now>attempt.deadline_at+60000)fail(410,'مهلت ذخیرهٔ پاسخ‌ها پایان یافته است.');
+  limit(req,'autosave',60);
+  const b=await input(req,30000);if(!object(b.answers))fail(400,'ساختار پاسخ‌ها معتبر نیست.');
+  const scored=scoreFor(exam,b.answers);
+  const updated=await db('sc_exam_submissions','id='+eq(attempt.id)+'&submitted_at=is.null','PATCH',{answers:scored.cleanAnswers});
+  if(!updated.length)fail(409,'این آزمون قبلاً ثبت نهایی شده است.');
+  return send(res,200,{ok:true,savedAt:now});
  }
  if(action==='submit'&&req.method==='POST'){
   limit(req,'submit',18);if(!attempt)fail(401,'جلسهٔ آزمون معتبر نیست؛ آزمون را دوباره آغاز کن.');
@@ -102,7 +113,7 @@ export async function exams(req,res,path){
    const b=await input(req,8000),duration=Number(b.durationMinutes??0),startsAt=b.startsAt==null||b.startsAt===''?null:Number(b.startsAt),endsAt=b.endsAt==null||b.endsAt===''?null:Number(b.endsAt);
    if(!Number.isInteger(duration)||duration<0||duration>180)throw new ApiError(400,'مدت آزمون باید از صفر تا ۱۸۰ دقیقه باشد.');
    if((startsAt!==null&&(!Number.isFinite(startsAt)||startsAt<0))||(endsAt!==null&&(!Number.isFinite(endsAt)||endsAt<0))||(startsAt!==null&&endsAt!==null&&endsAt<=startsAt))throw new ApiError(400,'زمان شروع و پایان آزمون معتبر نیست.');
-   const now=Date.now(),values={duration_minutes:duration,shuffle_questions:!!b.shuffleQuestions,shuffle_options:!!b.shuffleOptions,show_results:b.showResults!==false,start_at:startsAt,end_at:endsAt,active:true,updated:now};
+   const now=Date.now(),values={duration_minutes:duration,shuffle_questions:!!b.shuffleQuestions,shuffle_options:!!b.shuffleOptions,show_results:b.showResults!==false,start_at:startsAt,end_at:endsAt,exam_body:examRecord.body,active:true,updated:now};
    if(existing){await db('sc_exam_publications','id='+eq(existing.id)+'&owner='+eq(u.id),'PATCH',values);existingRows[0]={...existing,...values};}
    else{
     const code=codeOf(),row={id:randomUUID(),exam_id:examId,owner:u.id,code,...values,created:now};
@@ -130,7 +141,7 @@ export async function exams(req,res,path){
    if(!existing)throw new ApiError(404,'لینک آزمون پیدا نشد.');
    const found=await db('sc_exam_submissions','select=*&id='+eq(submissionId)+'&publication_id='+eq(existing.id)+'&limit=1'),row=found[0];
    if(!row||row.status==='in_progress')throw new ApiError(404,'پاسخ ثبت‌شده پیدا نشد.');
-   const exam=validateExam(examRecord.body),answers=row.answers||{},manualScores=row.manual_scores||{};
+   const exam=validateExam(existing.exam_body||examRecord.body),answers=row.answers||{},manualScores=row.manual_scores||{};
    const questions=exam.questions.map((q,index)=>({index,type:q.type,prompt:q.prompt,answer:q.type==='choice'?answers[String(index)]?.choiceId??null:answers[String(index)]||'',correctIndex:q.type==='choice'?q.correctIndex:null,expectedAnswer:q.type==='short'?q.answer:null,manualScore:Object.hasOwn(manualScores,String(index))?manualScores[String(index)]:null,explanation:q.explanation||''}));
    return send(res,200,{submission:{id:row.id,studentName:row.student_name,className:row.class_name,submittedAt:row.submitted_at,elapsedSeconds:row.elapsed_seconds,autoScore:row.auto_score,manualScore:row.manual_score,maxScore:row.max_score,status:row.status,questions}});
   }
@@ -138,7 +149,7 @@ export async function exams(req,res,path){
    if(!existing)throw new ApiError(404,'لینک آزمون پیدا نشد.');
    const found=await db('sc_exam_submissions','select=*&id='+eq(submissionId)+'&publication_id='+eq(existing.id)+'&limit=1'),row=found[0];
    if(!row||row.status==='in_progress')throw new ApiError(404,'پاسخ ثبت‌شده پیدا نشد.');
-   const exam=validateExam(examRecord.body),b=await input(req,12000);
+   const exam=validateExam(existing.exam_body||examRecord.body),b=await input(req,12000);
    if(!object(b.manualScores))throw new ApiError(400,'نمره‌های تشریحی معتبر نیستند.');
    const indexes=exam.questions.map((q,i)=>q.type==='short'?i:-1).filter(i=>i>=0),scores={};
    for(const index of indexes){const score=b.manualScores[String(index)];if(typeof score!=='number'||!Number.isFinite(score)||score<0||score>1)throw new ApiError(400,'نمرهٔ هر پاسخ کوتاه باید بین صفر تا یک باشد.');scores[String(index)]=score;}
