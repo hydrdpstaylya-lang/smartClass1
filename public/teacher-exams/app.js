@@ -258,12 +258,22 @@ async function openSubmission(id){
   submission.questions.forEach(q=>{
    const row=elem('article',{class:'graded-question'});
    row.append(elem('b',{text:(q.index+1)+'. '+q.prompt}));
+   if(q.skill||q.cognitiveLevel)row.append(elem('small',{class:'muted',text:[q.skill,q.cognitiveLevel].filter(Boolean).join(' · ')}));
    if(q.type==='choice'){
     const options=Array.isArray(q.options)?q.options:[];
     const chosen=q.answer===null?'بدون پاسخ':(options[q.answer]||'گزینه انتخاب‌شده');
     const correct=options[q.correctIndex]||'';
     row.append(elem('p',{text:'پاسخ دانش‌آموز: '+chosen}));
     row.append(elem('p',{class:'correct-answer',text:'پاسخ درست: '+correct}));
+   }else if(q.type==='boolean'){
+    const chosen=q.answer===true?'درست':q.answer===false?'نادرست':'بدون پاسخ';
+    const correct=q.correctValue===true?'درست':'نادرست';
+    row.append(elem('p',{text:'پاسخ دانش‌آموز: '+chosen}));
+    row.append(elem('p',{class:'correct-answer',text:'پاسخ درست: '+correct}));
+   }else if(q.type==='fill'){
+    row.append(elem('p',{text:'پاسخ دانش‌آموز: '+(q.answer||'بدون پاسخ')}));
+    row.append(elem('p',{class:'correct-answer',text:'پاسخ مورد انتظار: '+q.expectedAnswer}));
+    row.append(elem('small',{class:'muted',text:'این سؤال به‌صورت خودکار تصحیح شده است.'}));
    }else{
     shortCount++;
     row.append(elem('p',{text:'پاسخ دانش‌آموز: '+(q.answer||'بدون پاسخ')}));
