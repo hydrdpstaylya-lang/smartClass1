@@ -12,7 +12,9 @@ const state = {
   timer: null,
   saveTimer: null,
   saving: false,
-  saveQueued: false
+  saveQueued: false,
+  integrityActive: false,
+  integrityLastSent: Object.create(null)
 };
 const storageKey = code => 'smartclass.online-exam.' + code;
 
@@ -38,6 +40,31 @@ async function api(path, options = {}) {
   if (!response.ok) throw new Error(data.error || 'ارتباط با سرور برقرار نشد.');
   return data;
 }
+function sendIntegrityEvent(type) {
+  if (!state.integrityActive || !state.attemptToken || state.submitting ||
+      !state.exam || state.exam.integrityMonitoring !== true) return;
+  const now = Date.now();
+  const previous = Number(state.integrityLastSent[type] || 0);
+  if (now - previous < 3500) return;
+  state.integrityLastSent[type] = now;
+  const url = '/api/exams/' + state.code + '/integrity';
+  void fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Exam-Attempt': state.attemptToken
+    },
+    credentials: 'same-origin',
+    cache: 'no-store',
+    keepalive: true,
+    body: JSON.stringify({type})
+  }).catch(() => {});
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') sendIntegrityEvent('tab_hidden');
+});
+window.addEventListener('blur', () => sendIntegrityEvent('window_blur'));
+
 function normalizedCode(value) {
   return String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
 }
@@ -60,6 +87,7 @@ async function lookupExam(code) {
   $('exam-meta').textContent = state.exam.subject + ' · پایهٔ ' + fa(state.exam.grade) + ' · ' +
     fa(state.exam.count) + ' سؤال · ' +
     (state.exam.durationMinutes ? fa(state.exam.durationMinutes) + ' دقیقه' : 'بدون محدودیت زمانی');
+  $('integrity-notice').hidden = state.exam.integrityMonitoring !== true;
   const status = state.exam.state;
   const box = $('exam-state');
   box.className = 'state-line ' + status;
@@ -109,6 +137,8 @@ async function restoreAttempt() {
     const result = await api('/api/exams/' + state.code + '/attempt', {token: saved.token});
     state.attemptToken = saved.token;
     state.exam = result.exam;
+    state.integrityActive = result.exam.integrityMonitoring === true;
+    state.integrityLastSent = Object.create(null);
     state.questions = result.exam.questions || [];
     state.deadlineAt = result.deadlineAt || null;
     const serverAnswers = result.answers && typeof result.answers === 'object' ? result.answers : {};
@@ -144,6 +174,8 @@ $('candidate-form').addEventListener('submit', async event => {
     });
     state.attemptToken = result.attemptToken;
     state.exam = result.exam;
+    state.integrityActive = result.exam.integrityMonitoring === true;
+    state.integrityLastSent = Object.create(null);
     state.questions = result.exam.questions || [];
     state.deadlineAt = result.deadlineAt || null;
     state.answers = {};
@@ -383,6 +415,7 @@ function startClock() {
   state.timer = setInterval(update, 1000);
 }
 function showResult(result, showResults) {
+  state.integrityActive = false;
   clearInterval(state.timer);
   $('exam-panel').hidden = true;
   $('join-card').hidden = true;
