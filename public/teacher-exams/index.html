@@ -21,7 +21,7 @@
   <label class="design-check"><input type="checkbox" name="showMetadataTable" checked><span>جدول مشخصات دانش‌آموز، کلاس، تاریخ و نمره</span></label>
   <label class="design-check"><input type="checkbox" name="showBlueprint" checked><span>جدول مهارت‌ها و سطح شناختی سؤال‌ها</span></label>
  </details>
- <fieldset class="kind-field"><legend>نوع سؤال‌ها</legend><div class="segmented"><label><input type="radio" name="kind" value="mixed" checked><span>ترکیبی</span></label><label><input type="radio" name="kind" value="choice"><span>چهارگزینه‌ای</span></label><label><input type="radio" name="kind" value="short"><span>پاسخ کوتاه</span></label></div></fieldset>
+ <fieldset class="kind-field"><legend>نوع سؤال‌ها</legend><div class="segmented"><label><input type="radio" name="kind" value="mixed" checked><span>ترکیبی</span></label><label><input type="radio" name="kind" value="choice"><span>چهارگزینه‌ای</span></label><label><input type="radio" name="kind" value="boolean"><span>درست/نادرست</span></label><label><input type="radio" name="kind" value="fill"><span>جای خالی</span></label><label><input type="radio" name="kind" value="short"><span>تشریحی</span></label></div></fieldset>
  <details class="source"><summary><span>متن درس <small>اختیاری</small></span><span aria-hidden="true">＋</span></summary><p>برای ساخت سؤال از محتوای خودت، متن درس را اینجا بگذار. حداکثر ۶۰۰۰ نویسه.</p><textarea name="reference" rows="6" maxlength="6000" aria-label="متن مرجع درس" placeholder="متن درس یا نکته‌های موردنظر آموزگار…"></textarea><small id="source-count">۰ / ۶۰۰۰</small></details>
  <div class="generate-area"><button class="button primary generate" type="submit" id="generate"><span aria-hidden="true">✦</span><span id="generate-label">ساخت آزمون هوشمند</span><span aria-hidden="true">←</span></button><button type="button" class="text-button" id="cancel" hidden>توقف دریافت</button><p>خروجی پیشنهادی را پیش از استفاده در کلاس مرور کن.</p></div>
  </form><div class="tip"><span aria-hidden="true">✧</span><div><b>هدف دقیق‌تر، سؤال بهتر</b><p>به‌جای «ریاضی»، بنویس «تشخیص گروه‌های مساوی و تبدیل جمع تکراری به ضرب».</p></div></div></aside>
@@ -62,7 +62,7 @@
   <input id="bank-search" type="search" placeholder="جست‌وجو در متن سؤال یا موضوع" aria-label="جست‌وجو در بانک سؤال">
   <select id="bank-subject" aria-label="فیلتر درس"><option value="">همهٔ درس‌ها</option></select>
   <select id="bank-grade" aria-label="فیلتر پایه"><option value="">همهٔ پایه‌ها</option></select>
-  <select id="bank-type" aria-label="فیلتر نوع سؤال"><option value="">همهٔ انواع</option><option value="choice">چهارگزینه‌ای</option><option value="short">پاسخ کوتاه</option></select>
+  <select id="bank-type" aria-label="فیلتر نوع سؤال"><option value="">همهٔ انواع</option><option value="choice">چهارگزینه‌ای</option><option value="boolean">درست/نادرست</option><option value="fill">جای خالی</option><option value="short">تشریحی</option></select>
  </div>
  <p id="bank-status" class="bank-status" role="status"></p>
  <div id="bank-list" class="bank-list"></div>
