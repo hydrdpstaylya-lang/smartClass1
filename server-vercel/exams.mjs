@@ -204,7 +204,7 @@ export async function exams(req,res,path){
   if(action==='results'&&method==='GET'&&!submissionId){
    if(!existing)return send(res,200,{results:[],total:0});
    const results=await db('sc_exam_submissions','select=id,student_name,class_name,submitted_at,auto_score,manual_score,max_score,status,elapsed_seconds,answers&publication_id='+eq(existing.id)+'&status=neq.in_progress&order=submitted_at.desc&limit=300');
-   return send(res,200,{results:results.map(row=>({...row,integrity:integrityFromAnswers(row.answers)})),total:results.length});
+   return send(res,200,{results:results.map(({answers,...row})=>({...row,integrity:integrityFromAnswers(answers)})),total:results.length});
   }
   if(action==='results'&&method==='GET'&&submissionId&&!gradeAction){
    if(!existing)throw new ApiError(404,'لینک آزمون پیدا نشد.');
