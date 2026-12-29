@@ -92,7 +92,7 @@ function bankQuestion(value){
  }
  return {type,prompt,answer:text(value.answer,1,1000,'پاسخ نمونه'),explanation};
 }
-const bankKey=prompt=>prompt.normalize('NFKC').toLocaleLowerCase('fa').replace(/[\\s\\p{P}]/gu,'');
+const bankKey=prompt=>prompt.normalize('NFKC').toLocaleLowerCase('fa').replace(/[\s\p{P}]/gu,'');
 const bankTags=value=>{
  if(value==null)return [];
  if(!Array.isArray(value)||value.length>8)fail(400,'حداکثر ۸ برچسب برای هر سؤال مجاز است.');
@@ -137,7 +137,7 @@ export function teacherExams(db){
    }catch(error){db.exec('ROLLBACK');throw error;}
    return done({ok:true,inserted,duplicates,total:db.prepare('SELECT count(*) AS n FROM exam_question_bank WHERE owner=?').get(user.id).n});
   }
-  const bankDelete=path.match(/^\\/api\\/teacher-exams\\/question-bank\\/([0-9a-f-]{36})$/);
+  const bankDelete=path.match(/^\/api\/teacher-exams\/question-bank\/([0-9a-f-]{36})$/);
   if(bankDelete&&req.method==='DELETE'){
    const result=db.prepare('DELETE FROM exam_question_bank WHERE id=? AND owner=?').run(bankDelete[1],user.id);
    if(!result.changes)fail(404,'سؤال بانک پیدا نشد.');
