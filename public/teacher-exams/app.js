@@ -22,6 +22,8 @@ function updateControls(){
  $('new-exam').disabled=busy||pending||!draft;$('history-open').disabled=busy||pending||!user;$('generate').disabled=busy||pending||!user;
  $('bank-open').disabled=busy||pending||!user;
  $('bank-save-current').disabled=busy||pending||!draft;
+ $('bank-export').disabled=busy||pending||bankQuestions.length===0;
+ $('bank-import-open').disabled=busy||pending;
  $('bank-add-selected').disabled=busy||pending||bankSelected.size<2;
  $('edit').setAttribute('aria-pressed',String(editing));$('edit').textContent=editing?'پایان ویرایش':'ویرایش سؤال‌ها';
  $('document-status').textContent=draft?(dirty?'ویرایش ذخیره‌نشده':savedId?'ذخیره‌شده':'پیش‌نویس'):'پیش‌نمایش';
@@ -91,6 +93,9 @@ $('bank-close').onclick=()=>$('question-bank').close();
 $('question-bank').addEventListener('close',()=> $('bank-open').focus());
 for(const id of ['bank-search','bank-subject','bank-grade','bank-type'])$(id).addEventListener(id==='bank-search'?'input':'change',renderBankList);
 $('bank-save-current').onclick=()=>void saveCurrentToBank();
+$('bank-export').onclick=exportQuestionBank;
+$('bank-import-open').onclick=()=>$('bank-import-file').click();
+$('bank-import-file').addEventListener('change',event=>{const file=event.target.files?.[0];void importQuestionBank(file);event.target.value='';});
 $('bank-add-selected').onclick=useSelectedBankQuestions;
 $('history-open').onclick=async()=>{if(pending||busy)return;pending=true;updateControls();try{await refreshHistory();renderHistory();historyMessage('');$('history').showModal();}catch(error){notify(error.message,true);}finally{pending=false;updateControls();}};
 $('history-close').onclick=()=>$('history').close();
@@ -299,7 +304,7 @@ function renderBankList(){
  const list=$('bank-list');list.replaceChildren();
  const filtered=bankQuestions.filter(bankMatches);
  $('bank-status').textContent=filtered.length+' سؤال نمایش داده می‌شود · '+bankSelected.size+' سؤال انتخاب شده';
- if(!filtered.length){list.append(elem('p',{class:'history-empty',text:bankQuestions.length?'با این فیلترها سؤالی پیدا نشد.':'بانک سؤال هنوز خالی است؛ سؤال‌های آزمون فعلی را ذخیره کن.ا'}));return;}
+ if(!filtered.length){list.append(elem('p',{class:'history-empty',text:bankQuestions.length?'با این فیلترها سؤالی پیدا نشد.':'بانک سؤال هنوز خالی است؛ سؤال‌های آزمون فعلی را ذخیره کن.'}));updateControls();return;}
  for(const item of filtered){
   const row=elem('article',{class:'bank-item'});
   const label=elem('label',{class:'bank-choice'});
@@ -313,6 +318,7 @@ function renderBankList(){
   remove.onclick=async()=>{if(pending)return;if(!confirm('این سؤال از بانک آموزگار حذف شود؟'))return;pending=true;updateControls();try{await api('/question-bank/'+item.id,undefined,'DELETE');bankQuestions=bankQuestions.filter(x=>x.id!==item.id);bankSelected.delete(item.id);renderBankList();}catch(error){notify(error.message,true);}finally{pending=false;updateControls();}};
   row.append(label,remove);list.append(row);
  }
+ updateControls();
 }
 async function openQuestionBank(){
  if(!user||pending||busy)return;
@@ -347,15 +353,57 @@ async function saveCurrentToBank(){
  }catch(error){notify(error.message,true);}
  finally{pending=false;updateControls();}
 }
+function exportQuestionBank(){
+ if(!bankQuestions.length){$('bank-status').textContent='بانک سؤال خالی است.';return;}
+ const payload={format:'smartclass-question-bank',version:1,exportedAt:new Date().toISOString(),questions:bankQuestions};
+ const url=URL.createObjectURL(new Blob(['\\uFEFF'+JSON.stringify(payload,null,2)],{type:'application/json;charset=utf-8'}));
+ const link=elem('a',{href:url,download:'SmartClass-question-bank.json'});link.click();setTimeout(()=>URL.revokeObjectURL(url),1200);
+ $('bank-status').textContent='فایل پشتیبان بانک سؤال آماده شد.';
+}
+async function importQuestionBank(file){
+ if(!file)return;
+ if(file.size>2_000_000){$('bank-status').textContent='حجم فایل باید کمتر از ۲ مگابایت باشد.';return;}
+ let parsed;
+ try{parsed=JSON.parse(await file.text());}catch{$('bank-status').textContent='فایل JSON قابل‌خواندن نیست.';return;}
+ const source=Array.isArray(parsed)?parsed:parsed?.questions;
+ if(!Array.isArray(source)||!source.length||source.length>500){$('bank-status').textContent='فایل باید شامل ۱ تا ۵۰۰ سؤال باشد.';return;}
+ const fallbackSubject=$('bank-subject').value||draft?.subject||form.elements.namedItem('subject').value;
+ const fallbackGrade=Number($('bank-grade').value||draft?.grade||form.elements.namedItem('grade').value);
+ const grouped=new Map();
+ for(const item of source){
+  const question=item?.question??item;
+  const subject=item?.subject||fallbackSubject,grade=Number(item?.grade||fallbackGrade),topic=String(item?.topic??'');
+  if(!subject||!Number.isInteger(grade)||grade<1||grade>9){$('bank-status').textContent='برای سؤال‌های فاقد مشخصات، درس و پایه را از فیلترها انتخاب کن.';return;}
+  const key=[subject,grade,topic].join('::');
+  if(!grouped.has(key))grouped.set(key,{subject,grade,topic,questions:[]});
+  grouped.get(key).questions.push({question,tags:Array.isArray(item?.tags)?item.tags:[]});
+ }
+ pending=true;updateControls();$('bank-status').textContent='در حال درون‌ریزی '+fa(source.length)+' سؤال…';
+ let inserted=0,duplicates=0;
+ try{
+  for(const group of grouped.values()){
+   for(let i=0;i<group.questions.length;i+=50){
+    const batch=group.questions.slice(i,i+50);
+    const result=await api('/question-bank/bulk',{subject:group.subject,grade:group.grade,topic:group.topic,questions:batch},'POST');
+    inserted+=Number(result.inserted||0);duplicates+=Number(result.duplicates||0);
+   }
+  }
+  const refreshed=await api('/question-bank');bankQuestions=refreshed.questions||[];bankSelected.clear();renderBankList();
+  $('bank-status').textContent=inserted+' سؤال وارد شد؛ '+duplicates+' سؤال تکراری نادیده گرفته شد.';
+ }catch(error){$('bank-status').textContent='درون‌ریزی کامل نشد: '+error.message;}
+ finally{pending=false;updateControls();}
+}
 function useSelectedBankQuestions(){
  const selected=bankQuestions.filter(item=>bankSelected.has(item.id));
  if(selected.length<2||selected.length>10){$('bank-status').textContent='برای ساخت آزمون، ۲ تا ۱۰ سؤال انتخاب کن.';return;}
  let questions;
  try{questions=arrangeBankQuestions(selected);}catch(error){$('bank-status').textContent=error.message;return;}
+ const subject=selected[0].subject,grade=selected[0].grade;
+ if(selected.some(item=>item.subject!==subject||item.grade!==grade)){$('bank-status').textContent='برای یک آزمون، فقط سؤال‌های یک درس و یک پایه را انتخاب کن.';return;}
  const types=questions.map(question=>question.type);
  const kind=types.every(type=>type==='choice')?'choice':types.every(type=>type==='short')?'short':'mixed';
  const base=draft||{...spec(),title:'آزمون از بانک سؤال',reference:''};
- draft={...base,count:questions.length,kind,questions};
+ draft={...base,subject,grade,count:questions.length,kind,questions};
  applySpec(draft);dirty=true;editing=false;showAnswers=false;render();
  $('question-bank').close();notify('سؤال‌های انتخاب‌شده به آزمون اضافه شدند. آزمون را مرور و ذخیره کن.');
 }
