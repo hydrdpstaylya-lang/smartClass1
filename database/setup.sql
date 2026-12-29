@@ -59,4 +59,5 @@ create table if not exists public.sc_exam_submissions(
 create index if not exists sc_exam_submissions_publication on public.sc_exam_submissions(publication_id,submitted_at desc);
 alter table public.sc_exam_publications enable row level security;
 alter table public.sc_exam_submissions enable row level security;
-revoke all on public.sc_exam_publications,public.sc_exam_submissions from anon,authenticated;
+revoke all on public.sc_exam_publications,public.sc_exam_submissions from public,anon,authenticated;
+grant all on public.sc_exam_publications,public.sc_exam_submissions to service_role;
