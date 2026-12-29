@@ -52,7 +52,7 @@ create table if not exists public.sc_exam_submissions(
  access_hash text not null unique, student_name text not null check(length(student_name) between 2 and 80),
  class_name text not null default '', started_at bigint not null, deadline_at bigint, submitted_at bigint,
  presentation jsonb not null, answers jsonb not null default '{}'::jsonb, manual_scores jsonb not null default '{}'::jsonb,
- auto_score numeric not null default 0, manual_score numeric not null default 0, max_score integer not null,
+ auto_score numeric not null default 0, manual_score numeric not null default 0, max_score numeric not null,
  status text not null default 'in_progress' check(status in ('in_progress','needs_review','graded')),
  elapsed_seconds integer not null default 0
 );
@@ -76,3 +76,6 @@ create index if not exists sc_exam_question_bank_owner on public.sc_exam_questio
 alter table public.sc_exam_question_bank enable row level security;
 revoke all on public.sc_exam_question_bank from public,anon,authenticated;
 grant all on public.sc_exam_question_bank to service_role;
+
+-- Fractional marks are supported (for example 2.5 points per question).
+alter table public.sc_exam_submissions alter column max_score type numeric using max_score::numeric;
