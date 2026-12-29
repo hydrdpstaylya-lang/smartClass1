@@ -66,6 +66,13 @@ test('teacher publishes an exam; student starts, submits, and receives safe resu
    assert.equal('answer' in question,false);
   }
 
+  const autosaved=await invoke(state.route,publicPath+'/attempt','PUT',{
+   answers:{'0':{type:'choice',choiceId:1},'1':'۴ + ۴ + ۴'}
+  },started.data.attemptToken);
+  assert.equal(autosaved.status,200);
+  const restored=await invoke(state.route,publicPath+'/attempt','GET',undefined,started.data.attemptToken);
+  assert.equal(restored.data.answers['1'],'۴ + ۴ + ۴');
+
   const submitted=await invoke(state.route,publicPath+'/submit','POST',{
    answers:{'0':{type:'choice',choiceId:1},'1':'۴ + ۴ + ۴'}
   },started.data.attemptToken);
@@ -111,6 +118,24 @@ test('anonymous users and students cannot publish teacher exams',async()=>{
  }
 });
 
+test('published attempts keep the original exam snapshot after teacher edits',async()=>{
+ const state=setup();
+ try{
+  const base='/api/teacher-exams/'+examId;
+  const published=await invoke(state.route,base+'/publish','POST',{durationMinutes:0},state.token);
+  const code=published.data.publication.code,publicPath='/api/exams/'+code;
+  const started=await invoke(state.route,publicPath+'/start','POST',{studentName:'دانش‌آموز نمونه',className:'هفتم الف'});
+  const updatedExam={...exam,title:'نسخهٔ جدید',questions:[{...exam.questions[0],prompt:'سؤال تغییر یافته؟'},exam.questions[1]]};
+  await invoke(state.teacherRoute,base,'PUT',{exam:updatedExam,revision:1},state.token);
+  const saved=await invoke(state.route,publicPath+'/attempt','PUT',{answers:{'0':{type:'choice',choiceId:1},'1':'۴ + ۴ + ۴'}},started.data.attemptToken);
+  assert.equal(saved.status,200);
+  const submitted=await invoke(state.route,publicPath+'/submit','POST',{answers:{'0':{type:'choice',choiceId:1},'1':'۴ + ۴ + ۴'}},started.data.attemptToken);
+  assert.equal(submitted.status,200);
+  const results=await invoke(state.route,base+'/results','GET',undefined,state.token);
+  const detail=await invoke(state.route,base+'/results/'+results.data.results[0].id,'GET',undefined,state.token);
+  assert.equal(detail.data.submission.questions[0].prompt,'حاصل ۳ ضربدر ۴ چند است؟');
+ }finally{state.db.close();}
+});
 test('editing a published exam closes its student link',async()=>{
  const state=setup();
  try{
