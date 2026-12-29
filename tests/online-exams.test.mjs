@@ -224,3 +224,41 @@ test('true false and fill in the blank questions are automatically graded',async
   }finally{state.db.close();}
  }
 });
+
+
+test('mixed exams support all four question types in one published assessment',async()=>{
+ const state=setup();
+ try{
+  const base='/api/teacher-exams/'+examId;
+  const mixed={
+   ...exam,title:'آزمون ترکیبی کامل',count:4,kind:'mixed',
+   questions:[
+    {type:'choice',prompt:'حاصل ۲ + ۳ چیست؟',options:['۴','۵','۶','۷'],correctIndex:1,explanation:'دو به‌علاوهٔ سه برابر پنج است.'},
+    {type:'short',prompt:'یک کاربرد ریاضی در زندگی روزمره بنویس.',answer:'خرید و محاسبه هزینه',explanation:'پاسخ مرتبط پذیرفته شود.'},
+    {type:'boolean',prompt:'عدد ۱۰ زوج است؟',correctValue:true,explanation:'بر ۲ بخش‌پذیر است.'},
+    {type:'fill',prompt:'حاصل ۲ ضربدر ۳ برابر ... است.',answer:'۶',explanation:'دو گروه سه‌تایی.'}
+   ]
+  };
+  const saved=await invoke(state.teacherRoute,base,'PUT',{exam:mixed,revision:1},state.token);
+  assert.equal(saved.status,200);
+  const published=await invoke(state.route,base+'/publish','POST',{durationMinutes:0,showResults:true},state.token);
+  const publicPath='/api/exams/'+published.data.publication.code;
+  const started=await invoke(state.route,publicPath+'/start','POST',{studentName:'دانش‌آموز نمونه',className:'هفتم الف'});
+  assert.deepEqual(started.data.exam.questions.map(q=>q.type),['choice','short','boolean','fill']);
+  const submitted=await invoke(state.route,publicPath+'/submit','POST',{
+   answers:{'0':{type:'choice',choiceId:1},'1':'کاربرد ریاضی در خرید و محاسبه هزینه','2':true,'3':'۶'}
+  },started.data.attemptToken);
+  assert.equal(submitted.status,200);
+  assert.equal(submitted.data.result.autoScore,3);
+  assert.equal(submitted.data.result.needsReview,true);
+  const results=await invoke(state.route,base+'/results','GET',undefined,state.token);
+  const detail=await invoke(state.route,base+'/results/'+results.data.results[0].id,'GET',undefined,state.token);
+  assert.deepEqual(detail.data.submission.questions.map(q=>q.type),['choice','short','boolean','fill']);
+  assert.equal(detail.data.submission.questions[0].isCorrect,true);
+  assert.equal(detail.data.submission.questions[2].isCorrect,true);
+  assert.equal(detail.data.submission.questions[3].isCorrect,true);
+  const graded=await invoke(state.route,base+'/results/'+results.data.results[0].id+'/grade','POST',{manualScores:{'1':1}},state.token);
+  assert.equal(graded.status,200);
+  assert.equal(graded.data.percent,100);
+ }finally{state.db.close();}
+});
