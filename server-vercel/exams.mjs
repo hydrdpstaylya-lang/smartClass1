@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {ApiError,db,eq,hash,randomToken,requireUser,input,send} from './db.mjs';
+import {ApiError,db,eq,hash,randomToken,requireUser,input,send,createRecordingUploadUrl,createRecordingDownloadUrl,deleteRecordingObject} from './db.mjs';
 import {validateExam,SUBJECTS} from '../server/teacher-exams.mjs';
 
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
@@ -11,7 +11,7 @@ const shuffle = items => {
 };
 const codeOf=()=>randomToken(6).replace(/[-_]/g,'A').slice(0,8).toUpperCase();
 const statusOf=(p,now=Date.now())=>!p.active?'closed':p.start_at&&p.start_at>now?'scheduled':p.end_at&&p.end_at<=now?'closed':'open';
-const publicPublication=p=>({code:p.code,durationMinutes:p.duration_minutes,shuffleQuestions:!!p.shuffle_questions,shuffleOptions:!!p.shuffle_options,showResults:!!p.show_results,integrityMonitoring:!!p.integrity_monitoring,startsAt:p.start_at||null,endsAt:p.end_at||null,active:!!p.active,created:p.created,updated:p.updated});
+const publicPublication=p=>({code:p.code,durationMinutes:p.duration_minutes,shuffleQuestions:!!p.shuffle_questions,shuffleOptions:!!p.shuffle_options,showResults:!!p.show_results,integrityMonitoring:!!p.integrity_monitoring,screenRecordingEnabled:!!p.screen_recording_enabled,startsAt:p.start_at||null,endsAt:p.end_at||null,active:!!p.active,created:p.created,updated:p.updated});
 function presentationFor(exam,p){
  let order=exam.questions.map((_,i)=>i);if(p.shuffle_questions)order=shuffle(order);
  return order.map(index=>{
@@ -77,7 +77,7 @@ function limit(req,key,max=15){
  attempts.set(id,item);if(attempts.size>2000)for(const[k,v]of attempts)if(v.until<now)attempts.delete(k);
 }
 async function publicRoute(req,res,path){
- const m=path.match(/^\/exams\/([A-Z0-9]{8})(?:\/(start|submit|attempt|integrity|heartbeat))?$/);
+ const m=path.match(/^\/exams\/([A-Z0-9]{8})(?:\/(start|submit|attempt|integrity|heartbeat|recording-init|recording-complete|recording-failed))?$/);
  if(!m)return false;
  const [,rawCode,action]=m,code=rawCode.toUpperCase();
  const found=await db('sc_exam_publications','select=*&code='+eq(code)+'&limit=1');
@@ -85,7 +85,7 @@ async function publicRoute(req,res,path){
  const rows=await db('sc_teacher_exams','select=id,title,subject,grade,body&id='+eq(publication.exam_id)+'&limit=1');
  const examRow=rows[0];if(!examRow)fail(404,'آزمون دیگر در دسترس نیست.');
  const exam=validateExam(publication.exam_body||examRow.body);
- const state=statusOf(publication),metadata={title:exam.title,subject:exam.subject,grade:exam.grade,count:exam.questions.length,durationMinutes:publication.duration_minutes,startsAt:publication.start_at||null,endsAt:publication.end_at||null,state,showResults:!!publication.show_results,integrityMonitoring:!!publication.integrity_monitoring};
+ const state=statusOf(publication),metadata={title:exam.title,subject:exam.subject,grade:exam.grade,count:exam.questions.length,durationMinutes:publication.duration_minutes,startsAt:publication.start_at||null,endsAt:publication.end_at||null,state,showResults:!!publication.show_results,integrityMonitoring:!!publication.integrity_monitoring,screenRecordingEnabled:!!publication.screen_recording_enabled};
  const token=String(req.headers['x-exam-attempt']||'');
  let attempt=null;
  if(token.length>=30&&token.length<=120){
@@ -106,7 +106,13 @@ async function publicRoute(req,res,path){
  }
  if(action==='attempt'&&req.method==='GET'){
   if(!attempt)fail(401,'جلسهٔ آزمون پیدا نشد؛ کد را دوباره وارد کن.');
-  return send(res,200,{submitted:!!attempt.submitted_at,deadlineAt:attempt.deadline_at,startedAt:attempt.started_at,exam:{...metadata,questions:attempt.presentation},result:studentResult(attempt,publication),answers:attempt.answers||{}});
+  const recordingRows=metadata.screenRecordingEnabled?await db('sc_exam_recordings','select=status,created_at&submission_id='+eq(attempt.id)+'&limit=1'):[];
+  let recordingStatus=recordingRows[0]?.status||null;
+  if(recordingStatus==='uploading'&&Date.now()-Number(recordingRows[0].created_at||0)>30*60*1000){
+   await db('sc_exam_recordings','submission_id='+eq(attempt.id)+'&status=eq.uploading','PATCH',{status:'failed'});
+   recordingStatus='failed';
+  }
+  return send(res,200,{submitted:!!attempt.submitted_at,deadlineAt:attempt.deadline_at,startedAt:attempt.started_at,exam:{...metadata,questions:attempt.presentation},result:studentResult(attempt,publication),answers:attempt.answers||{},recordingStatus});
  }
  if(action==='attempt'&&req.method==='PUT'){
   if(!attempt)fail(401,'جلسهٔ آزمون پیدا نشد؛ کد را دوباره وارد کن.');
@@ -135,6 +141,54 @@ async function publicRoute(req,res,path){
   if(rows.length)await db('sc_exam_integrity_events','','POST',rows);
   return send(res,202,{ok:true,accepted:rows.length,recordedAt:now});
  }
+ if(action==='recording-init'&&req.method==='POST'){
+  if(!attempt)fail(401,'جلسهٔ آزمون معتبر نیست.');
+  if(!publication.screen_recording_enabled)fail(403,'درخواست ضبط صفحه برای این آزمون فعال نیست.');
+  if(attempt.submitted_at)fail(409,'آزمون ثبت نهایی شده است.');
+  const now=Date.now();
+  if(attempt.deadline_at&&now>attempt.deadline_at+60000)fail(410,'مهلت آزمون پایان یافته است.');
+  limit(req,'recording-init',3);
+  const b=await input(req,4000);
+  if(b.consent!==true)fail(400,'برای ضبط باید اجازهٔ روشن دانش‌آموز ثبت شود.');
+  const scope=b.scope==='screen_only'?'screen_only':b.scope==='screen_and_system_audio'?'screen_and_system_audio':null;
+  const mimeType=['video/webm','video/mp4','video/quicktime'].includes(b.mimeType)?b.mimeType:null;
+  if(!scope||!mimeType)fail(400,'نوع ضبط یا محدودهٔ اجازه معتبر نیست.');
+  const extension=mimeType==='video/webm'?'webm':mimeType==='video/quicktime'?'mov':'mp4';
+  const previous=await db('sc_exam_recordings','select=id,storage_path,status&submission_id='+eq(attempt.id)+'&limit=1');
+  if(previous[0]?.status==='ready')fail(409,'برای این تلاش، ویدئو قبلاً ثبت شده است.');
+  if(previous[0]?.status==='uploading')fail(409,'بارگذاری قبلی هنوز تعیین تکلیف نشده است؛ صفحه را تازه‌سازی نکن و با آموزگار هماهنگ کن.');
+  if(previous[0]?.status==='failed'){
+   try{await deleteRecordingObject(previous[0].storage_path);}catch{}
+   await db('sc_exam_recordings','id='+eq(previous[0].id),'DELETE');
+  }
+  const id=randomUUID(),storagePath='sessions/'+publication.id+'/'+attempt.id+'/'+id+'.'+extension;
+  const uploadUrl=await createRecordingUploadUrl(storagePath);
+  await db('sc_exam_recordings','','POST',{id,publication_id:publication.id,submission_id:attempt.id,storage_path:storagePath,mime_type:mimeType,size_bytes:0,status:'uploading',consent_at:now,consent_scope:scope,created_at:now,is_demo:false});
+  return send(res,201,{recordingId:id,uploadUrl,maxBytes:5242880});
+ }
+ if(action==='recording-complete'&&req.method==='POST'){
+  if(!attempt)fail(401,'جلسهٔ آزمون معتبر نیست.');
+  if(attempt.submitted_at)fail(409,'آزمون ثبت نهایی شده است.');
+  const b=await input(req,4000),size=Number(b.sizeBytes),duration=Number(b.durationSeconds);
+  if(typeof b.recordingId!=='string'||!Number.isInteger(size)||size<1024||size>5242880||!Number.isFinite(duration)||duration<1||duration>10800)fail(400,'اندازه یا مدت ویدئو معتبر نیست.');
+  const rows=await db('sc_exam_recordings','select=id,publication_id,submission_id,status,storage_path&id='+eq(b.recordingId)+'&submission_id='+eq(attempt.id)+'&publication_id='+eq(publication.id)+'&limit=1');
+  const row=rows[0];if(!row)fail(404,'جلسهٔ ضبط پیدا نشد.');
+  if(row.status==='ready')return send(res,200,{ok:true,recordingId:row.id});
+  await createRecordingDownloadUrl(row.storage_path,60);
+  const updated=await db('sc_exam_recordings','id='+eq(row.id)+'&submission_id='+eq(attempt.id),'PATCH',{size_bytes:size,duration_seconds:Math.round(duration),status:'ready',uploaded_at:Date.now()});
+  if(!updated.length)fail(409,'وضعیت بارگذاری ویدئو تغییر کرده است.');
+  await db('sc_exam_submissions','id='+eq(attempt.id),'PATCH',{last_activity:Date.now()});
+  return send(res,200,{ok:true,recordingId:row.id});
+ }
+ if(action==='recording-failed'&&req.method==='POST'){
+  if(!attempt)fail(401,'جلسهٔ آزمون معتبر نیست.');
+  const b=await input(req,2000);
+  if(typeof b.recordingId!=='string')fail(400,'شناسهٔ ضبط معتبر نیست.');
+  const rows=await db('sc_exam_recordings','select=id,status&id='+eq(b.recordingId)+'&submission_id='+eq(attempt.id)+'&publication_id='+eq(publication.id)+'&limit=1');
+  if(!rows[0])fail(404,'جلسهٔ ضبط پیدا نشد.');
+  if(rows[0].status!=='ready')await db('sc_exam_recordings','id='+eq(rows[0].id),'PATCH',{status:'failed'});
+  return send(res,200,{ok:true});
+ }
  if(action==='heartbeat'&&req.method==='POST'){
   if(!attempt)fail(401,'جلسهٔ آزمون معتبر نیست.');
   if(attempt.submitted_at)fail(409,'آزمون ثبت نهایی شده است.');
@@ -159,6 +213,58 @@ async function publicRoute(req,res,path){
 export async function exams(req,res,path){
  if(path.startsWith('/exams/'))return await publicRoute(req,res,path);
  const u=await requireUser(req,['teacher','admin']),method=req.method;
+ const recordingPlay=path.match(/^\/exam-recordings\/([0-9a-f-]{36})\/play-url$/);
+ if(recordingPlay&&method==='GET'){
+  const id=recordingPlay[1];
+  const rows=await db('sc_exam_recordings','select=id,publication_id,storage_path,status&id='+eq(id)+'&limit=1');
+  const row=rows[0];if(!row||row.status!=='ready')throw new ApiError(404,'ویدئوی ثبت‌شده پیدا نشد.');
+  const pubs=await db('sc_exam_publications','select=owner&id='+eq(row.publication_id)+'&limit=1');
+  if(!pubs[0]||(u.role!=='admin'&&Number(pubs[0].owner)!==Number(u.id)))throw new ApiError(404,'ویدئو پیدا نشد.');
+  const url=await createRecordingDownloadUrl(row.storage_path,600);
+  return send(res,200,{url,expiresIn:600});
+ }
+ const recordingDelete=path.match(/^\/exam-recordings\/([0-9a-f-]{36})$/);
+ if(recordingDelete&&method==='DELETE'){
+  const id=recordingDelete[1];
+  const rows=await db('sc_exam_recordings','select=id,publication_id,storage_path,status&id='+eq(id)+'&limit=1');
+  const row=rows[0];if(!row)throw new ApiError(404,'ویدئو پیدا نشد.');
+  const pubs=await db('sc_exam_publications','select=owner&id='+eq(row.publication_id)+'&limit=1');
+  if(!pubs[0]||(u.role!=='admin'&&Number(pubs[0].owner)!==Number(u.id)))throw new ApiError(404,'ویدئو پیدا نشد.');
+  await deleteRecordingObject(row.storage_path);
+  await db('sc_exam_recordings','id='+eq(id),'DELETE');
+  return send(res,200,{ok:true});
+ }
+ if(path==='/exam-recordings'&&method==='GET'){
+  const publications=u.role==='admin'
+   ? await db('sc_exam_publications','select=id,exam_id,code&order=updated.desc&limit=1000')
+   : await db('sc_exam_publications','select=id,exam_id,code&owner='+eq(u.id)+'&order=updated.desc&limit=1000');
+  const demo={id:'demo-sample',examTitle:'نمونهٔ آزمایشی — ساختگی',examCode:'DEMO0000',studentName:'ویدئوی نمایشی (دانش‌آموز واقعی نیست)',className:'نمونهٔ سیستم',status:'ready',mimeType:'video/demo',sizeBytes:0,durationSeconds:2,createdAt:Date.now(),isDemo:true};
+  const publicationIds=publications.map(row=>row.id);
+  if(!publicationIds.length)return send(res,200,{recordings:[demo],total:0,demoCount:1});
+  const inFilter=values=>'in.('+values.map(value=>String(value)).join(',')+')';
+  const recordings=await db('sc_exam_recordings','select=id,publication_id,submission_id,mime_type,size_bytes,duration_seconds,status,created_at,consent_at,consent_scope,is_demo&publication_id='+inFilter(publicationIds)+'&status=neq.deleted&order=created_at.desc&limit=200');
+  const submissionIds=[...new Set(recordings.map(row=>row.submission_id))];
+  const examIds=[...new Set(publications.map(row=>row.exam_id))];
+  const [submissions,exams]=await Promise.all([
+   submissionIds.length?db('sc_exam_submissions','select=id,student_name,class_name&id='+inFilter(submissionIds)):Promise.resolve([]),
+   examIds.length?db('sc_teacher_exams','select=id,title&id='+inFilter(examIds)):Promise.resolve([])
+  ]);
+  const publicationById=new Map(publications.map(row=>[row.id,row]));
+  const submissionById=new Map(submissions.map(row=>[row.id,row]));
+  const examById=new Map(exams.map(row=>[row.id,row]));
+  const safe=recordings.map(row=>{
+   const publication=publicationById.get(row.publication_id);
+   const submission=submissionById.get(row.submission_id);
+   return {
+    id:row.id,examTitle:examById.get(publication?.exam_id)?.title||'آزمون بدون عنوان',
+    examCode:publication?.code||'',studentName:submission?.student_name||'دانش‌آموز',
+    className:submission?.class_name||'',status:row.status,mimeType:row.mime_type,
+    sizeBytes:Number(row.size_bytes||0),durationSeconds:row.duration_seconds==null?null:Number(row.duration_seconds),
+    createdAt:Number(row.created_at||0),consentAt:Number(row.consent_at||0),consentScope:row.consent_scope,isDemo:!!row.is_demo
+   };
+  });
+  return send(res,200,{recordings:[demo,...safe],total:safe.length,demoCount:1});
+ }
  if(path==='/teacher-exams/question-bank'&&method==='GET'){
   const rows=await db('sc_exam_question_bank','select=*&owner='+eq(u.id)+'&order=updated.desc&limit=1000');
   return send(res,200,{questions:rows.map(row=>({id:row.id,subject:row.subject,grade:row.grade,topic:row.topic,question:row.question,tags:row.tags||[],created:row.created,updated:row.updated})),total:rows.length,subjects:SUBJECTS});
@@ -194,7 +300,7 @@ export async function exams(req,res,path){
    const b=await input(req,8000),duration=Number(b.durationMinutes??0),startsAt=b.startsAt==null||b.startsAt===''?null:Number(b.startsAt),endsAt=b.endsAt==null||b.endsAt===''?null:Number(b.endsAt);
    if(!Number.isInteger(duration)||duration<0||duration>180)throw new ApiError(400,'مدت آزمون باید از صفر تا ۱۸۰ دقیقه باشد.');
    if((startsAt!==null&&(!Number.isFinite(startsAt)||startsAt<0))||(endsAt!==null&&(!Number.isFinite(endsAt)||endsAt<0))||(startsAt!==null&&endsAt!==null&&endsAt<=startsAt))throw new ApiError(400,'زمان شروع و پایان آزمون معتبر نیست.');
-   const now=Date.now(),values={duration_minutes:duration,shuffle_questions:!!b.shuffleQuestions,shuffle_options:!!b.shuffleOptions,show_results:b.showResults!==false,integrity_monitoring:!!b.integrityMonitoring,start_at:startsAt,end_at:endsAt,exam_body:examRecord.body,active:true,updated:now};
+   const now=Date.now(),values={duration_minutes:duration,shuffle_questions:!!b.shuffleQuestions,shuffle_options:!!b.shuffleOptions,show_results:b.showResults!==false,integrity_monitoring:!!b.integrityMonitoring,screen_recording_enabled:!!b.screenRecordingEnabled,start_at:startsAt,end_at:endsAt,exam_body:examRecord.body,active:true,updated:now};
    if(existing){await db('sc_exam_publications','id='+eq(existing.id)+'&owner='+eq(u.id),'PATCH',values);existingRows[0]={...existing,...values};}
    else{
     const code=codeOf(),row={id:randomUUID(),exam_id:examId,owner:u.id,code,...values,created:now};

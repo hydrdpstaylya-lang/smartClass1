@@ -35,6 +35,7 @@ export function createApp({dbPath='./data/smartclass.sqlite',env=process.env,ups
   rate.check('all:'+ip,240)
   if(req.headers['sec-fetch-site']==='cross-site')throw new HttpError(403,'درخواست از سایت دیگر پذیرفته نمی‌شود.');const origin=req.headers.origin;if(origin){let allowed;try{const o=new URL(origin);allowed=env.PUBLIC_ORIGIN?o.origin===env.PUBLIC_ORIGIN:o.host===req.headers.host}catch{}if(!allowed)throw new HttpError(403,'مبدأ درخواست معتبر نیست.')}
   if(await account(req,res,path,readJSON,send,rate,ip))return true
+  if(await onlineExamRoutes(req,res,path,readJSON,send,rate))return true
   if(await examRoutes(req,res,path,readJSON,send,rate))return true
   if(await schoolRoutes(req,res,path,readJSON,send,rate))return true
   if((path==='/api/ai'||path==='/api/teacher-exams/generate')&&req.method==='POST'){

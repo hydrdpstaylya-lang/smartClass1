@@ -205,11 +205,12 @@ function renderPublication(){
   $('shuffle-options').checked=!!publication.shuffleOptions;
   $('show-results').checked=!!publication.showResults;
   $('integrity-monitoring').checked=!!publication.integrityMonitoring;
+  $('screen-recording').checked=!!publication.screenRecordingEnabled;
   $('publication-code').textContent=publication.code;
   $('exam-link').value=location.origin+'/take-exam/?code='+publication.code;
   const now=Date.now();
   const scheduleState=publication.startsAt&&publication.startsAt>now?'شروع در '+new Date(publication.startsAt).toLocaleString('fa-IR')+' برنامه‌ریزی شده است.':publication.endsAt&&publication.endsAt<=now?'مهلت آزمون تمام شده است.':'';
-  $('publication-status').textContent=(!publication.active?'این آزمون بسته شده است؛ برای فعال‌سازی دوباره، انتشار را بزن.':scheduleState||('لینک آزمون فعال است. مدت: '+(publication.durationMinutes?fa(publication.durationMinutes)+' دقیقه':'بدون محدودیت زمانی')))+(publication.integrityMonitoring?' گزارش تمرکز فعال است.':' گزارش تمرکز غیرفعال است.');
+  $('publication-status').textContent=(!publication.active?'این آزمون بسته شده است؛ برای فعال‌سازی دوباره، انتشار را بزن.':scheduleState||('لینک آزمون فعال است. مدت: '+(publication.durationMinutes?fa(publication.durationMinutes)+' دقیقه':'بدون محدودیت زمانی')))+(publication.integrityMonitoring?' گزارش تمرکز فعال است.':' گزارش تمرکز غیرفعال است.')+(publication.screenRecordingEnabled?' درخواست ضبط صفحه برای دانش‌آموز فعال است.':' ضبط صفحه غیرفعال است.');
   $('disable-publication').textContent=publication.active?'بستن آزمون':'آزمون بسته است';
  }
 }
@@ -233,7 +234,8 @@ $('publish-online').onclick=async()=>{
    shuffleQuestions:$('shuffle-questions').checked,
    shuffleOptions:$('shuffle-options').checked,
    showResults:$('show-results').checked,
-   integrityMonitoring:$('integrity-monitoring').checked
+   integrityMonitoring:$('integrity-monitoring').checked,
+   screenRecordingEnabled:$('screen-recording').checked
   };
   const data=await api('/'+savedId+'/publish',settings,'POST');
   publication=data.publication;renderPublication();

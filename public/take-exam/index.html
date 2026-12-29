@@ -57,6 +57,7 @@
           <p class="privacy-note">نامی که وارد می‌کنی برای آموزگار نمایش داده می‌شود. رمز یا اطلاعات شخصی دیگری وارد نکن.</p>
           <p class="privacy-note activity-disclosure">در زمان آزمون، زمان آخرین ذخیرهٔ پاسخ و اتصال دوره‌ای برای نمایش وضعیت جلسه به آموزگار ثبت می‌شود. محتوای صفحه، تصویر و صدا ضبط نمی‌شوند.</p>
           <p id="integrity-disclosure" class="privacy-note integrity-disclosure" hidden>گزارش تمرکز فعال است: فقط زمان پنهان‌شدن تب یا خارج‌شدن پنجره از حالت فعال ثبت می‌شود. هیچ تصویر، صدا یا متن تایپ‌شده‌ای جمع‌آوری نمی‌شود. این گزارش به‌تنهایی اثبات تقلب نیست.</p>
+          <p id="screen-recording-disclosure" class="privacy-note recording-disclosure" hidden>آموزگار درخواست ضبط صفحه را فعال کرده است. پس از ورود به آزمون، می‌توانی با انتخاب «اجازه می‌دهم» و تأیید پنجرهٔ رسمی دستگاه، صفحهٔ آزمون و صدای سیستم را در صورت پشتیبانی ثبت کنی. دوربین و میکروفون ضبط نمی‌شوند؛ می‌توانی آزمون را بدون ضبط ادامه بدهی.</p>
           <button class="button primary start-button" type="submit" id="start-button">شروع آزمون <span>←</span></button>
         </form>
       </section>
@@ -73,6 +74,16 @@
       </header>
       <div class="progress-track"><span id="progress-bar"></span></div>
       <p id="save-status" class="save-status" role="status">پاسخ‌ها به‌صورت خودکار ذخیره می‌شوند.</p>
+      <section id="recording-panel" class="recording-panel" hidden aria-live="polite">
+        <div class="recording-panel-copy">
+          <b>ضبط اختیاری جلسهٔ آزمون</b>
+          <p id="recording-status">برای آغاز ضبط، مجوز رسمی دستگاه لازم است. فقط صفحه و صدای سیستم در صورت پشتیبانی ثبت می‌شود؛ میکروفون و دوربین خاموش می‌مانند.</p>
+        </div>
+        <div class="recording-panel-actions">
+          <button id="recording-start-button" class="button primary" type="button">اجازه می‌دهم</button>
+          <span id="recording-active-indicator" class="recording-active-indicator" hidden><i></i> ضبط فعال است</span>
+        </div>
+      </section>
       <div class="exam-layout">
         <aside class="question-sidebar">
           <b>فهرست سؤال‌ها</b>

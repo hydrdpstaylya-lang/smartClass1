@@ -23,6 +23,54 @@ export async function db(table,params='',method='GET',body=undefined,prefer='ret
  if(response.status===204||prefer==='return=minimal')return [];
  return await response.json().catch(()=>[]);
 }
+function supabaseBase(){
+ let base=String(process.env.SUPABASE_URL||'').trim();
+ while(base.endsWith('/'))base=base.slice(0,-1);
+ let parsed;try{parsed=new URL(base)}catch{parsed=null}
+ if(!parsed||parsed.protocol!=='https:'||!parsed.hostname.endsWith('.supabase.co')||parsed.hostname==='supabase.co'||parsed.pathname!=='/'||parsed.search||parsed.hash)throw new ApiError(503,'نشانی Supabase معتبر نیست.');
+ return base;
+}
+function serviceHeaders(){
+ if(!ready())throw new ApiError(503,'اتصال پایگاه داده آماده نیست.');
+ const key=process.env.SUPABASE_SERVICE_ROLE_KEY;
+ return key.startsWith('sb_secret_')?{apikey:key}:{apikey:key,Authorization:'Bearer '+key};
+}
+const storagePath=path=>String(path).split('/').map(part=>encodeURIComponent(part)).join('/');
+function storageUrl(value,fallback){
+ const base=supabaseBase(),candidate=String(value||fallback||'');
+ if(/^https:\/\//i.test(candidate))return candidate;
+ const path=candidate.startsWith('/storage/v1/')?candidate:candidate.startsWith('/')?'/storage/v1'+candidate:'/storage/v1/'+candidate;
+ return base+path;
+}
+export async function storageRequest(path,{method='POST',body}={}){
+ const url=supabaseBase()+'/storage/v1/'+String(path).replace(/^\/+/, '');
+ let response;
+ try{response=await fetch(url,{method,headers:{...serviceHeaders(),Accept:'application/json',...(body!==undefined?{'Content-Type':'application/json'}:{})},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',signal:AbortSignal.timeout(20000)});}
+ catch{throw new ApiError(503,'ارتباط با فضای خصوصی ویدئو برقرار نشد.');}
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok)throw new ApiError(response.status===404?404:502,'عملیات فضای ویدئو انجام نشد ('+response.status+').');
+ return data;
+}
+export async function createRecordingUploadUrl(path){
+ const encoded=storagePath(path);
+ const data=await storageRequest('object/upload/sign/exam-recordings/'+encoded,{method:'POST'});
+ if(data.token){
+  return storageUrl('object/upload/sign/exam-recordings/'+encoded+'?token='+encodeURIComponent(data.token));
+ }
+ const candidate=data.signedUrl||data.signedURL||data.url;
+ if(!candidate)throw new ApiError(502,'نشانی بارگذاری امضاشده دریافت نشد.');
+ return storageUrl(candidate);
+}
+export async function createRecordingDownloadUrl(path,expiresIn=600){
+ const encoded=storagePath(path);
+ const data=await storageRequest('object/sign/exam-recordings/'+encoded,{method:'POST',body:{expiresIn}});
+ const value=data.signedURL||data.signedUrl||data.url;
+ if(!value)throw new ApiError(502,'لینک موقت پخش ویدئو ساخته نشد.');
+ return storageUrl(value);
+}
+export async function deleteRecordingObject(path){
+ await storageRequest('object/remove/exam-recordings',{method:'POST',body:{prefixes:[path]}});
+}
 export const eq=value=>'eq.'+encodeURIComponent(String(value));
 export function cookieSession(req){const raw=String(req.headers.cookie||'').split(';').map(v=>v.trim()).find(v=>v.startsWith('sc_session='));return raw?.slice('sc_session='.length)||''}
 export async function currentUser(req){const raw=cookieSession(req);if(!raw||raw.length>200)return null;const sessions=await db('sc_sessions','select=user_id,expires&token_hash='+eq(hash(raw))+'&limit=1');if(!sessions[0]||sessions[0].expires<Date.now())return null;const users=await db('sc_users','select=id,username,name,role,active&id='+eq(sessions[0].user_id)+'&limit=1');return users[0]?.active?{id:users[0].id,username:users[0].username,name:users[0].name,role:users[0].role}:null}
