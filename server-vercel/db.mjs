@@ -55,7 +55,7 @@ export async function createRecordingUploadUrl(path){
  const encoded=storagePath(path);
  const data=await storageRequest('object/upload/sign/exam-recordings/'+encoded,{method:'POST'});
  const fallback=data.token?'object/upload/sign/exam-recordings/'+encoded+'?token='+encodeURIComponent(data.token):'';
- return storageUrl(data.url,fallback);
+ return storageUrl(data.signedUrl||data.signedURL||data.url,fallback);
 }
 export async function createRecordingDownloadUrl(path,expiresIn=600){
  const encoded=storagePath(path);
