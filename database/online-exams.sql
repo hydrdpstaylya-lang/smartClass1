@@ -12,6 +12,7 @@ create table if not exists public.sc_exam_publications(
   show_results boolean not null default true,
   start_at bigint,
   end_at bigint,
+  exam_body jsonb,
   active boolean not null default true,
   created bigint not null,
   updated bigint not null,
@@ -38,6 +39,10 @@ create table if not exists public.sc_exam_submissions(
   elapsed_seconds integer not null default 0
 );
 create index if not exists sc_exam_submissions_publication on public.sc_exam_submissions(publication_id, submitted_at desc);
+
+-- Keep an immutable copy of the exact exam shown to students. Existing rows are backfilled.
+alter table public.sc_exam_publications add column if not exists exam_body jsonb;
+update public.sc_exam_publications p set exam_body=e.body from public.sc_teacher_exams e where e.id=p.exam_id and p.exam_body is null;
 
 alter table public.sc_exam_publications enable row level security;
 alter table public.sc_exam_submissions enable row level security;
