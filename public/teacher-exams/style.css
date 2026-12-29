@@ -116,3 +116,6 @@ dialog::backdrop{background:#142b4866}
 .result-metric small{display:block;color:#8092a7;font-size:9px}
 .result-metric strong{display:block;margin-top:3px;color:#294a69;font-size:18px}
 @media(max-width:500px){.result-metrics{grid-template-columns:1fr 1fr}.result-metric:last-child{grid-column:1/-1}}
+
+.bank-actions{justify-content:flex-start}
+.bank-actions #bank-add-selected{margin-right:auto}
