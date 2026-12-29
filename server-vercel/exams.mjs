@@ -164,13 +164,13 @@ async function publicRoute(req,res,path){
   const id=randomUUID(),storagePath='sessions/'+publication.id+'/'+attempt.id+'/'+id+'.'+extension;
   const uploadUrl=await createRecordingUploadUrl(storagePath);
   await db('sc_exam_recordings','','POST',{id,publication_id:publication.id,submission_id:attempt.id,storage_path:storagePath,mime_type:mimeType,size_bytes:0,status:'uploading',consent_at:now,consent_scope:scope,created_at:now,is_demo:false});
-  return send(res,201,{recordingId:id,uploadUrl,maxBytes:104857600});
+  return send(res,201,{recordingId:id,uploadUrl,maxBytes:5242880});
  }
  if(action==='recording-complete'&&req.method==='POST'){
   if(!attempt)fail(401,'جلسهٔ آزمون معتبر نیست.');
   if(attempt.submitted_at)fail(409,'آزمون ثبت نهایی شده است.');
   const b=await input(req,4000),size=Number(b.sizeBytes),duration=Number(b.durationSeconds);
-  if(typeof b.recordingId!=='string'||!Number.isInteger(size)||size<1024||size>104857600||!Number.isFinite(duration)||duration<1||duration>10800)fail(400,'اندازه یا مدت ویدئو معتبر نیست.');
+  if(typeof b.recordingId!=='string'||!Number.isInteger(size)||size<1024||size>5242880||!Number.isFinite(duration)||duration<1||duration>10800)fail(400,'اندازه یا مدت ویدئو معتبر نیست.');
   const rows=await db('sc_exam_recordings','select=id,publication_id,submission_id,status,storage_path&id='+eq(b.recordingId)+'&submission_id='+eq(attempt.id)+'&publication_id='+eq(publication.id)+'&limit=1');
   const row=rows[0];if(!row)fail(404,'جلسهٔ ضبط پیدا نشد.');
   if(row.status==='ready')return send(res,200,{ok:true,recordingId:row.id});
