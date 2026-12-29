@@ -46,8 +46,9 @@ test('teacher publishes an exam; student starts, submits, and receives safe resu
  const state=setup();
  try{
   const base='/api/teacher-exams/'+examId;
-  const published=await invoke(state.route,base+'/publish','POST',{durationMinutes:20,shuffleQuestions:true,shuffleOptions:true,showResults:true},state.token);
+  const published=await invoke(state.route,base+'/publish','POST',{durationMinutes:20,shuffleQuestions:true,shuffleOptions:true,showResults:true,integrityMonitoring:true},state.token);
   assert.equal(published.handled,true);
+  assert.equal(published.data.publication.integrityMonitoring,true);
   assert.match(published.data.publication.code,/^[A-Z0-9]{8}$/);
   assert.equal(published.data.url,'/take-exam/?code='+published.data.publication.code);
 
@@ -55,12 +56,20 @@ test('teacher publishes an exam; student starts, submits, and receives safe resu
   const metadata=await invoke(state.route,publicPath);
   assert.equal(metadata.status,200);
   assert.equal(metadata.data.exam.count,2);
+  assert.equal(metadata.data.exam.integrityMonitoring,true);
   assert.equal('questions' in metadata.data.exam,false);
 
   const started=await invoke(state.route,publicPath+'/start','POST',{studentName:'دانش‌آموز نمونه',className:'هفتم الف'});
   assert.equal(started.status,201);
   assert.ok(started.data.attemptToken);
+  assert.equal(started.data.exam.integrityMonitoring,true);
   assert.equal(started.data.exam.questions.length,2);
+  const focusEvents=await invoke(state.route,publicPath+'/integrity','POST',{events:['tab_hidden','window_blur']},started.data.attemptToken);
+  assert.equal(focusEvents.status,202);
+  assert.equal(focusEvents.data.accepted,2);
+  const duplicateEvents=await invoke(state.route,publicPath+'/integrity','POST',{events:['tab_hidden','window_blur']},started.data.attemptToken);
+  assert.equal(duplicateEvents.status,202);
+  assert.equal(duplicateEvents.data.accepted,0);
   for(const question of started.data.exam.questions){
    assert.equal('correctIndex' in question,false);
    assert.equal('answer' in question,false);
@@ -83,11 +92,13 @@ test('teacher publishes an exam; student starts, submits, and receives safe resu
   const list=await invoke(state.route,base+'/results','GET',undefined,state.token);
   assert.equal(list.status,200);
   assert.equal(list.data.total,1);
+  assert.equal(list.data.results[0].integrity_events,2);
   const submissionId=list.data.results[0].id;
 
   const details=await invoke(state.route,base+'/results/'+submissionId,'GET',undefined,state.token);
   assert.equal(details.status,200);
   assert.equal(details.data.submission.questions.length,2);
+  assert.deepEqual(details.data.submission.integrityEvents.map(event=>event.event_type).sort(),['tab_hidden','window_blur'].sort());
 
   const graded=await invoke(state.route,base+'/results/'+submissionId+'/grade','POST',{manualScores:{'1':1}},state.token);
   assert.equal(graded.status,200);
@@ -297,5 +308,19 @@ test('weighted question points are applied to auto-score, manual grade, and fina
   assert.equal(graded.data.manualScore,1.25);
   assert.equal(graded.data.maxScore,4);
   assert.equal(graded.data.percent,94);
+ }finally{state.db.close();}
+});
+
+test('focus event tracking is rejected when monitoring is disabled',async()=>{
+ const state=setup();
+ try{
+  const base='/api/teacher-exams/'+examId;
+  const published=await invoke(state.route,base+'/publish','POST',{durationMinutes:0},state.token);
+  assert.equal(published.data.publication.integrityMonitoring,false);
+  const publicPath='/api/exams/'+published.data.publication.code;
+  const started=await invoke(state.route,publicPath+'/start','POST',{studentName:'دانش‌آموز نمونه',className:'هفتم الف'});
+  assert.equal(started.status,201);
+  const rejected=await invoke(state.route,publicPath+'/integrity','POST',{type:'tab_hidden'},started.data.attemptToken);
+  assert.equal(rejected.status,403);
  }finally{state.db.close();}
 });
