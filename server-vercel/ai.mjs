@@ -8,9 +8,10 @@ function limit(req){const ip=String(req.headers['x-forwarded-for']||'').split(',
 export function status(){const p=aiProvider(process.env);return{ai:p.configured&&p.id!=='ollama',model:p.configured?p.model:'',provider:p.label,db:!!(process.env.SUPABASE_URL&&process.env.SUPABASE_SERVICE_ROLE_KEY)}}
 export async function callAI(body,exam=false){
  const ai=aiProvider(process.env);if(!ai.configured||ai.id==='ollama')throw new ApiError(503,ai.id==='ollama'?'مدل محلی Ollama روی Vercel اجرا نمی‌شود. از Claude، Cloudflare یا ارائه‌دهنده ابری استفاده کن.':ai.error||'کلید سرویس AI در Vercel تنظیم نشده است.');
- const {messages,file,mode}=validateAI(body);const cf=ai.id==='cloudflare',claude=ai.id==='anthropic',chat=ai.style==='chat';if(file&&(cf||chat||ai.id==='ollama'))throw new ApiError(400,'این مدل فعلاً فقط پیام متنی می‌پذیرد.');
+ const {messages,file,mode}=validateAI(body);const cf=ai.id==='cloudflare',claude=ai.id==='anthropic',chat=ai.style==='chat';if(file&&((cf&&file.type==='application/pdf')||(!cf&&!claude&&(chat||ai.id==='ollama'))))throw new ApiError(400,cf?'مدل تصویری فعلی فقط عکس‌های PNG، JPEG و WebP را می‌پذیرد.':'این مدل فعلاً فایل تصویری نمی‌پذیرد.');
  const sys=exam?EXAM_SYSTEM:tutor+'\\nحالت: '+mode;
  const conversations=[{role:'system',content:sys},...messages];
+ const cloudflareConversations=[{role:'system',content:sys},...messages.map((m,i)=>i===messages.length-1&&file?{role:m.role,content:[{type:'text',text:m.content},{type:'image_url',image_url:{url:file.data}}]}:m)];
  const claudeMessages=messages.map((m,i)=>{
   if(i!==messages.length-1||!file)return m;
   const data=file.data.slice(file.data.indexOf(',')+1);
@@ -21,13 +22,14 @@ export async function callAI(body,exam=false){
  });
  let payload;
  if(claude)payload={model:ai.model,system:sys,messages:claudeMessages,max_tokens:exam?6000:1800,temperature:0.2};
- else if(cf)payload={messages:conversations,max_tokens:exam?6000:1400,temperature:0.3,stream:false};
+ else if(cf)payload={model:ai.model,messages:file?cloudflareConversations:conversations,max_tokens:exam?6000:1400,temperature:0.3,stream:false};
  else if(chat)payload={model:ai.model,messages:conversations,stream:false,max_tokens:exam?6000:1800,...(ai.id==='openrouter'?{reasoning:{exclude:true}}:{})};
  else {const list=messages.map((m,i)=>i===messages.length-1&&file?{role:m.role,content:[{type:'input_text',text:m.content},file.type==='application/pdf'?{type:'input_file',filename:'lesson.pdf',file_data:file.data}:{type:'input_image',image_url:file.data,detail:'auto'}]}:m);payload={model:ai.model,instructions:sys,input:list,max_output_tokens:exam?6000:1800,store:false}}
- let response;try{response=await fetch(ai.endpoint,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+ai.apiKey,...(claude?{'anthropic-version':'2026-10-21'}:{})},body:JSON.stringify(payload),redirect:'error',signal:AbortSignal.timeout(exam?55000:45000)})}catch{throw new ApiError(503,'ارتباط با سرویس هوش مصنوعی برقرار نشد یا زمان پاسخ تمام شد.');}
+ const endpoint=cf?ai.endpoint.replace(/\/ai\/run\/[^/]+$/,'/ai/v1/chat/completions'):ai.endpoint;
+ let response;try{response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+ai.apiKey,...(claude?{'anthropic-version':'2026-10-21'}:{})},body:JSON.stringify(payload),redirect:'error',signal:AbortSignal.timeout(exam?55000:45000)})}catch{throw new ApiError(503,'ارتباط با سرویس هوش مصنوعی برقرار نشد یا زمان پاسخ تمام شد.');}
  const result=await response.json().catch(()=>({}));if(!response.ok)throw new ApiError(502,'سرویس هوش مصنوعی پاسخ موفق نداد (HTTP '+response.status+'). اعتبار و مدل API را بررسی کن.');
- if(cf&&result.success!==true)throw new ApiError(502,'Cloudflare پاسخ موفق نداد.');
- let answer=claude?(result.content||[]).filter(x=>x.type==='text').map(x=>x.text).join('\n'):cf?result.result?.choices?.[0]?.message?.content??result.result?.response:chat?result.choices?.[0]?.message?.content:(result.output||[]).flatMap(o=>o.content||[]).filter(x=>x.type==='output_text').map(x=>x.text).join('\n');
+ if(cf&&result.success===false)throw new ApiError(502,'Cloudflare پاسخ موفق نداد.');
+ let answer=claude?(result.content||[]).filter(x=>x.type==='text').map(x=>x.text).join('\\n'):cf?result.choices?.[0]?.message?.content??result.result?.choices?.[0]?.message?.content??result.result?.response:chat?result.choices?.[0]?.message?.content:(result.output||[]).flatMap(o=>o.content||[]).filter(x=>x.type==='output_text').map(x=>x.text).join('\\n');
  if(Array.isArray(answer))answer=answer.filter(v=>v.type==='text').map(v=>v.text).join('\n');
  if(typeof answer!=='string'||!answer.trim())throw new ApiError(502,'مدل پاسخ متنی نداد. مدل یا سهمیه API را بررسی کن.');
  return{text:answer,model:ai.model,provider:ai.label};
