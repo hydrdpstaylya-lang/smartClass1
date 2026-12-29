@@ -26,7 +26,7 @@ const state = {
   recordingId: '',
   recordingUploadUrl: '',
   recordingExisting: null,
-  recordingMaxBytes: 104857600
+  recordingMaxBytes: 5 * 1024 * 1024
 };
 const storageKey = code => 'smartclass.online-exam.' + code;
 
@@ -205,7 +205,7 @@ async function requestScreenRecording() {
     state.recordingId = init.recordingId;
     state.recordingUploadUrl = init.uploadUrl;
     state.recordingExisting = 'uploading';
-    state.recordingMaxBytes = Math.min(104857600, Number(init.maxBytes) || 104857600);
+    state.recordingMaxBytes = Math.min(5 * 1024 * 1024, Number(init.maxBytes) || 5 * 1024 * 1024);
     state.recordingChunks = [];
     state.recordingBytes = 0;
     state.recordingStartedAt = Date.now();
@@ -224,7 +224,7 @@ async function requestScreenRecording() {
       if (!event.data || !event.data.size) return;
       state.recordingBytes += event.data.size;
       if (state.recordingBytes > state.recordingMaxBytes) {
-        setRecordingStatus('حجم ضبط به سقف ۱۰۰ مگابایت رسید؛ ضبط متوقف می‌شود و فایل فعلی بارگذاری خواهد شد.', true);
+        setRecordingStatus('حجم ضبط به سقف ۵ مگابایت رسید؛ ضبط متوقف می‌شود و فایل فعلی بارگذاری خواهد شد.', true);
         if (recorder.state === 'recording') recorder.stop();
         return;
       }
@@ -263,7 +263,7 @@ async function uploadFinishedRecording() {
   const durationSeconds = Math.max(1, Math.round((Date.now() - state.recordingStartedAt) / 1000));
   try {
     if (blob.size < 1024) throw new Error('فایل ضبط‌شده برای ذخیره‌سازی معتبر نیست.');
-    if (blob.size > state.recordingMaxBytes) throw new Error('حجم ویدئو از سقف ۱۰۰ مگابایت بیشتر است.');
+    if (blob.size > state.recordingMaxBytes) throw new Error('حجم ویدئو از سقف ۵ مگابایت بیشتر است.');
     setRecordingStatus('ضبط پایان یافت؛ فایل در فضای خصوصی بارگذاری می‌شود…');
     if (!state.recordingId || !state.recordingUploadUrl) throw new Error('مجوز یا نشانی امن بارگذاری ثبت نشده است.');
     const uploaded = await fetch(state.recordingUploadUrl, {
