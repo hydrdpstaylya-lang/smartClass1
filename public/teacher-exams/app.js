@@ -51,10 +51,10 @@ function render(){
  doc.append(head);
  if(draft.showMetadataTable!==false){const table=elem('table',{class:'paper-meta-table'}),body=elem('tbody');const addRow=pairs=>{const tr=elem('tr');for(const pair of pairs)tr.append(elem('th',{text:pair[0]}),elem('td',{text:pair[1]}));body.append(tr);};addRow([['نام و نام خانوادگی','................................'],['کلاس','................'],['تاریخ','...............']]);addRow([['مدت آزمون','...............'],['نمره','...............'],['تعداد سؤال',fa(draft.questions.length)]]);table.append(body);doc.append(table);}
  const toggle=elem('label',{class:'answers-switch'}),check=elem('input',{type:'checkbox',checked:showAnswers});check.onchange=()=>{showAnswers=check.checked;render();};toggle.append(check,elem('span',{text:'نمایش پاسخ‌ها در پیش‌نمایش آموزگار'}));doc.append(toggle);
- if(draft.showBlueprint!==false){const table=elem('table',{class:'blueprint-table'}),caption=elem('caption',{text:'جدول مهارت‌ها و سطح شناختی آزمون'}),thead=elem('thead'),headRow=elem('tr');['ردیف','مهارت مورد سنجش','سطح شناختی','بارم'].forEach(label=>headRow.append(elem('th',{text:label})));thead.append(headRow);const tbody=elem('tbody');draft.questions.forEach((question,index)=>{const tr=elem('tr');[fa(index+1),question.skill||draft.topic,cognitiveLabels[question.cognitiveLevel]||'کاربرد','۱'].forEach(value=>tr.append(elem('td',{text:value})));tbody.append(tr);});table.append(caption,thead,tbody);doc.append(table);}
+ if(draft.showBlueprint!==false){const table=elem('table',{class:'blueprint-table'}),caption=elem('caption',{text:'جدول مهارت‌ها و سطح شناختی آزمون'}),thead=elem('thead'),headRow=elem('tr');['ردیف','مهارت مورد سنجش','سطح شناختی','بارم'].forEach(label=>headRow.append(elem('th',{text:label})));thead.append(headRow);const tbody=elem('tbody');draft.questions.forEach((question,index)=>{const tr=elem('tr');[fa(index+1),question.skill||draft.topic,cognitiveLabels[question.cognitiveLevel]||'کاربرد',fa(question.points??1)].forEach(value=>tr.append(elem('td',{text:value})));tbody.append(tr);});table.append(caption,thead,tbody);doc.append(table);}
  const questionList=elem('div',{class:'preview-question-list'});questionList.classList.toggle('two-columns',Number(draft.questionColumns)===2);
  draft.questions.forEach((question,index)=>{
-  const row=elem('section',{class:'question'});row.append(elem('span',{class:'question-kind',text:`سؤال ${fa(index+1)} · ${typeLabels[question.type]||question.type}`}));row.append(elem('small',{class:'question-skill',text:(question.skill||draft.topic)+' · '+(cognitiveLabels[question.cognitiveLevel]||'کاربرد')}));
+  const row=elem('section',{class:'question'});row.append(elem('span',{class:'question-kind',text:`سؤال ${fa(index+1)} · ${typeLabels[question.type]||question.type} · ${fa(question.points??1)} نمره`}));row.append(elem('small',{class:'question-skill',text:(question.skill||draft.topic)+' · '+(cognitiveLabels[question.cognitiveLevel]||'کاربرد')}));
   if(editing){
    const editor=elem('div',{class:'question-editor'});editor.append(field('صورت سؤال',question.prompt,value=>question.prompt=value));
    if(question.type==='choice'){
@@ -63,6 +63,8 @@ function render(){
    }else if(question.type==='boolean'){const label=elem('label',{class:'field',text:'پاسخ درست'}),select=elem('select');select.append(elem('option',{value:'true',text:'درست'}),elem('option',{value:'false',text:'نادرست'}));select.value=String(question.correctValue);select.onchange=()=>{question.correctValue=select.value==='true';changed();};label.append(select);editor.append(label);}
    else editor.append(field(question.type==='fill'?'پاسخ جای خالی':'پاسخ نمونه',question.answer,value=>question.answer=value,{maxLength:1000}));
    editor.append(field('توضیح پاسخ (اختیاری)',question.explanation,value=>question.explanation=value));editor.append(field('مهارت مورد سنجش',question.skill||draft.topic,value=>question.skill=value,{maxLength:120}));
+   const pointsLabel=elem('label',{class:'field',text:'بارم سؤال (۰٫۲۵ تا ۱۰)'}),pointsInput=elem('input',{type:'number',min:'0.25',max:'10',step:'0.25',value:String(question.points??1)});
+   pointsInput.oninput=()=>{question.points=Number(pointsInput.value);changed();};pointsLabel.append(pointsInput);editor.append(pointsLabel);
    const level=elem('label',{class:'field',text:'سطح شناختی'}),levelSelect=elem('select');Object.entries(cognitiveLabels).forEach(([value,label])=>levelSelect.append(elem('option',{value,text:label})));levelSelect.value=question.cognitiveLevel||'apply';levelSelect.onchange=()=>{question.cognitiveLevel=levelSelect.value;changed();};level.append(levelSelect);editor.append(level);row.append(editor);
   }else{
    const heading=elem('div',{class:'question-top'});heading.append(elem('span',{class:'question-no',text:fa(index+1)+'.'}),elem('h3',{text:question.prompt}));row.append(heading);
@@ -280,8 +282,8 @@ async function openSubmission(id){
     shortCount++;
     row.append(elem('p',{text:'پاسخ دانش‌آموز: '+(q.answer||'بدون پاسخ')}));
     row.append(elem('p',{class:'correct-answer',text:'پاسخ نمونه: '+q.expectedAnswer}));
-    const label=elem('label',{class:'field',text:'نمرهٔ این پاسخ (از ۰ تا ۱)'});
-    const input=elem('input',{type:'number',min:'0',max:'1',step:'0.25',value:String(q.manualScore===null?0:q.manualScore)});
+    const label=elem('label',{class:'field',text:'نمرهٔ این پاسخ (از ۰ تا '+fa(q.points??1)+')'});
+    const input=elem('input',{type:'number',min:'0',max:String(q.points??1),step:'0.25',value:String(q.manualScore===null?0:q.manualScore)});
     input.addEventListener('input',()=>{manualScores[String(q.index)]=Number(input.value);});
     manualScores[String(q.index)]=q.manualScore===null?0:Number(q.manualScore);
     label.append(input);row.append(label);
@@ -293,7 +295,7 @@ async function openSubmission(id){
    const grade=elem('button',{class:'button primary',text:'ثبت نمره‌های تشریحی',type:'button'});
    grade.onclick=async()=>{
     for(const input of box.querySelectorAll('input[type="number"]')){
-     if(input.value===''||Number(input.value)<0||Number(input.value)>1){notify('نمرهٔ هر پاسخ کوتاه باید بین صفر تا یک باشد.',true);return;}
+     if(input.value===''||Number(input.value)<0||Number(input.value)>Number(input.max)){notify('نمرهٔ پاسخ باید بین صفر و بارم همان سؤال باشد.',true);return;}
     }
     grade.disabled=true;
     try{
