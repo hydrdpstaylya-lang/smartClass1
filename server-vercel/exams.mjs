@@ -173,7 +173,7 @@ export async function exams(req,res,path){
   const submissionIds=[...new Set(recordings.map(row=>row.submission_id))];
   const examIds=[...new Set(publications.map(row=>row.exam_id))];
   const [submissions,exams]=await Promise.all([
-   db('sc_exam_submissions','select=id,student_name,class_name& id='+inFilter(submissionIds)),
+   db('sc_exam_submissions','select=id,student_name,class_name&id='+inFilter(submissionIds)),
    db('sc_teacher_exams','select=id,title&id='+inFilter(examIds))
   ]);
   const publicationById=new Map(publications.map(row=>[row.id,row]));
