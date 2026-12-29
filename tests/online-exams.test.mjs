@@ -169,3 +169,58 @@ test('teacher question bank saves, deduplicates, lists, and deletes owned questi
   assert.equal(empty.data.total,0);
  }finally{state.db.close();}
 });
+
+
+test('true false and fill in the blank questions are automatically graded',async()=>{
+ const scenarios=[
+  {
+   kind:'boolean',
+   questions:[
+    {type:'boolean',prompt:'آب در شرایط معمول در دمای صفر درجه یخ می‌زند؟',correctValue:true,explanation:'در نقطهٔ انجماد.',skill:'دانش علمی',cognitiveLevel:'understand'},
+    {type:'boolean',prompt:'عدد ۵ از عدد ۸ بزرگ‌تر است؟',correctValue:false,explanation:'۵ کوچک‌تر از ۸ است.',skill:'مقایسه اعداد',cognitiveLevel:'remember'}
+   ],
+   answers:{'0':true,'1':true},expectedAuto:1
+  },
+  {
+   kind:'fill',
+   questions:[
+    {type:'fill',prompt:'فرایند به‌دست‌آوردن دانش را ... می‌نامند.',answer:'یادگیری',explanation:'یادگیری.',skill:'واژگان',cognitiveLevel:'remember'},
+    {type:'fill',prompt:'مجموع دو و سه برابر ... است.',answer:'۵',explanation:'۲ + ۳ = ۵.',skill:'محاسبه',cognitiveLevel:'apply'}
+   ],
+   answers:{'0':' يادگيري ','1':'۵'},expectedAuto:2
+  }
+ ];
+ for(const scenario of scenarios){
+  const state=setup();
+  try{
+   const base='/api/teacher-exams/'+examId;
+   const candidate={...exam,title:'آزمون '+scenario.kind,kind:scenario.kind,count:2,questions:scenario.questions};
+   const saved=await invoke(state.teacherRoute,base,'PUT',{exam:candidate,revision:1},state.token);
+   assert.equal(saved.status,200);
+   const published=await invoke(state.route,base+'/publish','POST',{durationMinutes:0,showResults:true},state.token);
+   assert.equal(published.status,200);
+   const publicPath='/api/exams/'+published.data.publication.code;
+   const started=await invoke(state.route,publicPath+'/start','POST',{studentName:'دانش‌آموز نمونه',className:'هفتم الف'});
+   assert.equal(started.status,201);
+   for(const question of started.data.exam.questions){
+    assert.equal('correctValue' in question,false);
+    assert.equal('answer' in question,false);
+   }
+   const submitted=await invoke(state.route,publicPath+'/submit','POST',{answers:scenario.answers},started.data.attemptToken);
+   assert.equal(submitted.status,200);
+   assert.equal(submitted.data.result.needsReview,false);
+   assert.equal(submitted.data.result.autoScore,scenario.expectedAuto);
+   const list=await invoke(state.route,base+'/results','GET',undefined,state.token);
+   const detail=await invoke(state.route,base+'/results/'+list.data.results[0].id,'GET',undefined,state.token);
+   const questions=detail.data.submission.questions;
+   assert.equal(questions.length,2);
+   if(scenario.kind==='boolean'){
+    assert.equal(questions[0].isCorrect,true);
+    assert.equal(questions[1].isCorrect,false);
+   }else{
+    assert.equal(questions[0].isCorrect,true);
+    assert.equal(questions[1].isCorrect,true);
+   }
+  }finally{state.db.close();}
+ }
+});
