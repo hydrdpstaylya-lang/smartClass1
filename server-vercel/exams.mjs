@@ -106,8 +106,13 @@ async function publicRoute(req,res,path){
  }
  if(action==='attempt'&&req.method==='GET'){
   if(!attempt)fail(401,'جلسهٔ آزمون پیدا نشد؛ کد را دوباره وارد کن.');
-  const recordingRows=metadata.screenRecordingEnabled?await db('sc_exam_recordings','select=status&submission_id='+eq(attempt.id)+'&limit=1'):[];
-  return send(res,200,{submitted:!!attempt.submitted_at,deadlineAt:attempt.deadline_at,startedAt:attempt.started_at,exam:{...metadata,questions:attempt.presentation},result:studentResult(attempt,publication),answers:attempt.answers||{},recordingStatus:recordingRows[0]?.status||null});
+  const recordingRows=metadata.screenRecordingEnabled?await db('sc_exam_recordings','select=status,created_at&submission_id='+eq(attempt.id)+'&limit=1'):[];
+  let recordingStatus=recordingRows[0]?.status||null;
+  if(recordingStatus==='uploading'&&Date.now()-Number(recordingRows[0].created_at||0)>30*60*1000){
+   await db('sc_exam_recordings','submission_id='+eq(attempt.id)+'&status=eq.uploading','PATCH',{status:'failed'});
+   recordingStatus='failed';
+  }
+  return send(res,200,{submitted:!!attempt.submitted_at,deadlineAt:attempt.deadline_at,startedAt:attempt.started_at,exam:{...metadata,questions:attempt.presentation},result:studentResult(attempt,publication),answers:attempt.answers||{},recordingStatus});
  }
  if(action==='attempt'&&req.method==='PUT'){
   if(!attempt)fail(401,'جلسهٔ آزمون پیدا نشد؛ کد را دوباره وارد کن.');
@@ -179,7 +184,7 @@ async function publicRoute(req,res,path){
   if(!attempt)fail(401,'جلسهٔ آزمون معتبر نیست.');
   const b=await input(req,2000);
   if(typeof b.recordingId!=='string')fail(400,'شناسهٔ ضبط معتبر نیست.');
-  const rows=await db('sc_exam_recordings','select=id,status& id='+eq(b.recordingId)+'&submission_id='+eq(attempt.id)+'&publication_id='+eq(publication.id)+'&limit=1');
+  const rows=await db('sc_exam_recordings','select=id,status&id='+eq(b.recordingId)+'&submission_id='+eq(attempt.id)+'&publication_id='+eq(publication.id)+'&limit=1');
   if(!rows[0])fail(404,'جلسهٔ ضبط پیدا نشد.');
   if(rows[0].status!=='ready')await db('sc_exam_recordings','id='+eq(rows[0].id),'PATCH',{status:'failed'});
   return send(res,200,{ok:true});
