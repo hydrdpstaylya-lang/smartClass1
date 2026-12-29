@@ -87,7 +87,7 @@ export function onlineExams(db) {
     "owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, code TEXT NOT NULL UNIQUE," +
     "duration_minutes INTEGER NOT NULL DEFAULT 0, shuffle_questions INTEGER NOT NULL DEFAULT 0," +
     "shuffle_options INTEGER NOT NULL DEFAULT 0, show_results INTEGER NOT NULL DEFAULT 1," +
-    "start_at INTEGER, end_at INTEGER, active INTEGER NOT NULL DEFAULT 1," +
+    "start_at INTEGER, end_at INTEGER, exam_body TEXT, active INTEGER NOT NULL DEFAULT 1," +
     "created INTEGER NOT NULL, updated INTEGER NOT NULL);" +
     "CREATE INDEX IF NOT EXISTS exam_publications_owner ON exam_publications(owner, updated);" +
     "CREATE TABLE IF NOT EXISTS exam_submissions(" +
@@ -99,10 +99,14 @@ export function onlineExams(db) {
     "status TEXT NOT NULL DEFAULT 'in_progress', elapsed_seconds INTEGER NOT NULL DEFAULT 0);" +
     "CREATE INDEX IF NOT EXISTS exam_submissions_publication ON exam_submissions(publication_id, submitted_at);"
   );
+  const publicationColumns = db.prepare('PRAGMA table_info(exam_publications)').all();
+  if (!publicationColumns.some(column => column.name === 'exam_body')) {
+    db.exec('ALTER TABLE exam_publications ADD COLUMN exam_body TEXT');
+  }
 
   const loadPublication = (code) => {
     const row = db.prepare(
-      "SELECT p.*, e.body AS exam_body, e.title AS exam_title, e.subject AS exam_subject, e.grade AS exam_grade " +
+      "SELECT p.*, COALESCE(p.exam_body,e.body) AS exam_body, e.title AS exam_title, e.subject AS exam_subject, e.grade AS exam_grade " +
       "FROM exam_publications p JOIN teacher_exams e ON e.id=p.exam_id WHERE p.code=?"
     ).get(code);
     if (!row) fail(404, 'آزمون با این کد پیدا نشد.');
@@ -122,7 +126,7 @@ export function onlineExams(db) {
       const user = requireEducator(db, req);
       const [, examId, action, submissionId, gradeAction] = teacherMatch;
       const examRow = teacherExam(examId, user);
-      const existing = db.prepare('SELECT * FROM exam_publications WHERE exam_id=? AND owner=?').get(examId, user.id);
+      const existing = db.prepare('SELECT p.*, COALESCE(p.exam_body,e.body) AS exam_body FROM exam_publications p JOIN teacher_exams e ON e.id=p.exam_id WHERE p.exam_id=? AND p.owner=?').get(examId, user.id);
 
       if (action === 'publish' && req.method === 'POST') {
         const body = await readJSON(req, 8000);
@@ -138,14 +142,14 @@ export function onlineExams(db) {
         const now = Date.now();
         if (existing) {
           db.prepare(
-            'UPDATE exam_publications SET duration_minutes=?,shuffle_questions=?,shuffle_options=?,show_results=?,start_at=?,end_at=?,active=1,updated=? WHERE id=? AND owner=?'
-          ).run(duration, body.shuffleQuestions ? 1 : 0, body.shuffleOptions ? 1 : 0, body.showResults === false ? 0 : 1, startsAt, endsAt, now, existing.id, user.id);
+            'UPDATE exam_publications SET duration_minutes=?,shuffle_questions=?,shuffle_options=?,show_results=?,start_at=?,end_at=?,exam_body=?,active=1,updated=? WHERE id=? AND owner=?'
+          ).run(duration, body.shuffleQuestions ? 1 : 0, body.shuffleOptions ? 1 : 0, body.showResults === false ? 0 : 1, startsAt, endsAt, examRow.body, now, existing.id, user.id);
         } else {
           let code = codeOf();
           for (let tries = 0; tries < 4 && db.prepare('SELECT 1 FROM exam_publications WHERE code=?').get(code); tries++) code = codeOf();
           db.prepare(
-            'INSERT INTO exam_publications(id,exam_id,owner,code,duration_minutes,shuffle_questions,shuffle_options,show_results,start_at,end_at,active,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?)'
-          ).run(randomUUID(), examId, user.id, code, duration, body.shuffleQuestions ? 1 : 0, body.shuffleOptions ? 1 : 0, body.showResults === false ? 0 : 1, startsAt, endsAt, now, now);
+            'INSERT INTO exam_publications(id,exam_id,owner,code,duration_minutes,shuffle_questions,shuffle_options,show_results,start_at,end_at,exam_body,active,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,1,?,?)'
+          ).run(randomUUID(), examId, user.id, code, duration, body.shuffleQuestions ? 1 : 0, body.shuffleOptions ? 1 : 0, body.showResults === false ? 0 : 1, startsAt, endsAt, examRow.body, now, now);
         }
         const publication = db.prepare('SELECT * FROM exam_publications WHERE exam_id=? AND owner=?').get(examId, user.id);
         return done({publication: publicPublication(publication), url: '/take-exam/?code=' + publication.code});
@@ -174,7 +178,7 @@ export function onlineExams(db) {
         if (!existing) fail(404, 'لینک آزمون پیدا نشد.');
         const row = db.prepare('SELECT * FROM exam_submissions WHERE id=? AND publication_id=?').get(submissionId, existing.id);
         if (!row || row.status === 'in_progress') fail(404, 'پاسخ ثبت‌شده پیدا نشد.');
-        const exam = JSON.parse(examRow.body);
+        const exam = JSON.parse(existing.exam_body || examRow.body);
         const answers = JSON.parse(row.answers || '{}');
         const manualScores = JSON.parse(row.manual_scores || '{}');
         const questions = exam.questions.map((q, index) => ({
@@ -199,7 +203,7 @@ export function onlineExams(db) {
         rate.check('exam-grade:' + user.id, 60);
         const row = db.prepare('SELECT * FROM exam_submissions WHERE id=? AND publication_id=?').get(submissionId, existing.id);
         if (!row || row.status === 'in_progress') fail(404, 'پاسخ ثبت‌شده پیدا نشد.');
-        const exam = JSON.parse(examRow.body);
+        const exam = JSON.parse(existing.exam_body || examRow.body);
         const body = await readJSON(req, 12000);
         if (!object(body.manualScores)) fail(400, 'نمره‌های تشریحی معتبر نیستند.');
         const shortIndexes = exam.questions.map((q, i) => q.type === 'short' ? i : -1).filter(i => i >= 0);
@@ -261,8 +265,22 @@ export function onlineExams(db) {
         deadlineAt: attempt.deadline_at,
         startedAt: attempt.started_at,
         exam: {...metadata, questions: presentation},
-        result: studentResult(attempt, publicationRow)
+        result: studentResult(attempt, publicationRow),
+        answers: JSON.parse(attempt.answers || '{}')
       });
+    }
+    if (action === 'attempt' && req.method === 'PUT') {
+      if (!attempt) fail(401, 'جلسهٔ آزمون پیدا نشد؛ کد را دوباره وارد کن.');
+      if (attempt.submitted_at) fail(409, 'پاسخ‌های این آزمون قبلاً ثبت نهایی شده‌اند.');
+      const now = Date.now();
+      if (attempt.deadline_at && now > attempt.deadline_at + 60000) fail(410, 'مهلت ذخیرهٔ پاسخ‌ها پایان یافته است.');
+      rate.check('exam-autosave:' + (req.socket.remoteAddress || 'unknown'), 60);
+      const body = await readJSON(req, 30000);
+      if (!object(body.answers)) fail(400, 'ساختار پاسخ‌ها معتبر نیست.');
+      const scored = scoreFor(publicExam, body.answers);
+      db.prepare('UPDATE exam_submissions SET answers=? WHERE id=? AND submitted_at IS NULL')
+        .run(JSON.stringify(scored.cleanAnswers), attempt.id);
+      return done({ok: true, savedAt: now});
     }
     if (action === 'submit' && req.method === 'POST') {
       rate.check('exam-submit:' + (req.socket.remoteAddress || 'unknown'), 18);
