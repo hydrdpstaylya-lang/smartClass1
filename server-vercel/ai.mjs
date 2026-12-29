@@ -22,7 +22,7 @@ export async function callAI(body,exam=false){
  });
  let payload;
  if(claude)payload={model:ai.model,system:sys,messages:claudeMessages,max_tokens:exam?6000:1800,temperature:0.2};
- else if(cf)payload={model:ai.model,messages:file?cloudflareConversations:conversations,max_tokens:exam?6000:1400,temperature:0.3,stream:false};
+ else if(cf)payload={model:ai.model,messages:file?cloudflareConversations:conversations,max_tokens:exam?6000:1800,temperature:0.3,stream:false,...(file?{chat_template_kwargs:{enable_thinking:false}}:{})};
  else if(chat)payload={model:ai.model,messages:conversations,stream:false,max_tokens:exam?6000:1800,...(ai.id==='openrouter'?{reasoning:{exclude:true}}:{})};
  else {const list=messages.map((m,i)=>i===messages.length-1&&file?{role:m.role,content:[{type:'input_text',text:m.content},file.type==='application/pdf'?{type:'input_file',filename:'lesson.pdf',file_data:file.data}:{type:'input_image',image_url:file.data,detail:'auto'}]}:m);payload={model:ai.model,instructions:sys,input:list,max_output_tokens:exam?6000:1800,store:false}}
  const endpoint=cf?`https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/ai/v1/chat/completions`:ai.endpoint;
