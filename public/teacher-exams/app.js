@@ -183,7 +183,18 @@ $('disable-publication').onclick=async()=>{
 function renderResults(items){
  const box=$('exam-results');box.replaceChildren();box.hidden=false;
  const heading=elem('div',{class:'results-heading'});
- heading.append(elem('b',{text:'پاسخ‌های ثبت‌شده'}),elem('span',{text:fa(items.length)+' پاسخ'}));box.append(heading);
+ heading.append(elem('b',{text:'پاسخ‌های ثبت‌شده'}),elem('span',{text:fa(items.length)+' پاسخ'}));
+ const exportButton=elem('button',{class:'button small',type:'button',text:'دریافت گزارش CSV'});
+ exportButton.disabled=!items.length;exportButton.onclick=()=>downloadResultsCsv(items);
+ heading.append(exportButton);box.append(heading);
+ const graded=items.filter(item=>item.status==='graded');
+ const pendingReview=items.filter(item=>item.status==='needs_review').length;
+ const average=graded.length?graded.reduce((sum,item)=>sum+(Number(item.auto_score||0)+Number(item.manual_score||0))/Math.max(1,Number(item.max_score||0))*100,0)/graded.length:null;
+ const metrics=elem('div',{class:'result-metrics'});
+ for(const [label,value] of [['شرکت‌کنندگان',fa(items.length)],['نیازمند تصحیح',fa(pendingReview)],['میانگین نمرهٔ نهایی',average===null?'—':fa(Math.round(average))+'٪']]){
+  const card=elem('div',{class:'result-metric'});card.append(elem('small',{text:label}),elem('strong',{text:value}));metrics.append(card);
+ }
+ box.append(metrics);
  if(!items.length){box.append(elem('p',{class:'muted',text:'هنوز دانش‌آموزی پاسخ‌هایش را ثبت نکرده است.'}));return;}
  items.forEach(item=>{
   const row=elem('article',{class:'online-result-row'});
@@ -194,6 +205,20 @@ function renderResults(items){
   open.onclick=()=>void openSubmission(item.id);
   row.append(info,score,open);box.append(row);
  });
+}
+function csvCell(value){
+ const text=String(value??'');return '"'+text.replace(/"/g,'""')+'"';
+}
+function downloadResultsCsv(items){
+ const rows=[['نام دانش‌آموز','کلاس','زمان ثبت','نمرهٔ خودکار','نمرهٔ تشریحی','حداکثر نمره','وضعیت','مدت پاسخ‌گویی (ثانیه)']];
+ for(const item of items){
+  const status=item.status==='needs_review'?'نیازمند تصحیح':item.status==='graded'?'تصحیح‌شده':'در حال انجام';
+  rows.push([item.student_name,item.class_name,item.submitted_at?new Date(item.submitted_at).toLocaleString('fa-IR'):'',item.auto_score,item.manual_score,item.max_score,status,item.elapsed_seconds]);
+ }
+ const csv='\\uFEFF'+rows.map(row=>row.map(csvCell).join(',')).join('\\r\\n');
+ const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+ const link=elem('a',{href:url,download:'SmartClass-exam-results.csv'});link.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1200);
 }
 async function loadResults(){
  if(!savedId)return;
@@ -216,7 +241,7 @@ async function openSubmission(id){
    const row=elem('article',{class:'graded-question'});
    row.append(elem('b',{text:(q.index+1)+'. '+q.prompt}));
    if(q.type==='choice'){
-    const options=(draft.questions[q.index]&&draft.questions[q.index].options)||[];
+    const options=Array.isArray(q.options)?q.options:[];
     const chosen=q.answer===null?'بدون پاسخ':(options[q.answer]||'گزینه انتخاب‌شده');
     const correct=options[q.correctIndex]||'';
     row.append(elem('p',{text:'پاسخ دانش‌آموز: '+chosen}));
