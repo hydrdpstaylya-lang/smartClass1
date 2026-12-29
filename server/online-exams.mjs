@@ -186,6 +186,7 @@ export function onlineExams(db) {
         const questions = exam.questions.map((q, index) => ({
           index, type: q.type, prompt: q.prompt,
           answer: q.type === 'choice' ? answers[String(index)]?.choiceId ?? null : answers[String(index)] || '',
+          options: q.type === 'choice' ? q.options : null,
           correctIndex: q.type === 'choice' ? q.correctIndex : null,
           expectedAnswer: q.type === 'short' ? q.answer : null,
           manualScore: Object.hasOwn(manualScores, String(index)) ? manualScores[String(index)] : null,
