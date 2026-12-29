@@ -1,4 +1,4 @@
-import {aiProvider,availableAIProviders} from '../server/ai-provider.mjs';
+import {aiProvider,availableAIProviders,CLOUDFLARE_MODEL} from '../server/ai-provider.mjs';
 import {validateAI} from '../server/security.mjs';
 import {ApiError,secretMatch,requireUser,input,send} from './db.mjs';
 import {validateSpec,examRequest,parseExam,EXAM_SYSTEM} from '../server/teacher-exams.mjs';
@@ -6,10 +6,17 @@ const tutor=`تو رایوا، دستیار آموزشی فارسی‌زبان S
 const limiter=new Map();
 function limit(req){const ip=String(req.headers['x-forwarded-for']||'').split(',')[0].trim()||'unknown',now=Date.now(),v=limiter.get(ip)||{n:0,until:now+60000};if(now>v.until){v.n=0;v.until=now+60000}if(++v.n>12)throw new ApiError(429,'کمی بعد دوباره امتحان کن.');if(limiter.size>1000)limiter.delete(limiter.keys().next().value);limiter.set(ip,v)}
 export function status(){const p=aiProvider(process.env);return{ai:p.configured&&p.id!=='ollama',model:p.configured?p.model:'',provider:p.label,db:!!(process.env.SUPABASE_URL&&process.env.SUPABASE_SERVICE_ROLE_KEY)}}
-export async function callAI(body,exam=false,providerId){
- if(providerId&&!availableAIProviders(process.env).some(p=>p.id===providerId))throw new ApiError(400,'این مدل در سرور SmartClass فعال یا پیکربندی نشده است.');
- const ai=aiProvider(providerId?{...process.env,AI_PROVIDER:providerId}:process.env);if(!ai.configured||ai.id==='ollama')throw new ApiError(503,ai.id==='ollama'?'مدل محلی Ollama روی Vercel اجرا نمی‌شود. از Claude، Cloudflare یا ارائه‌دهنده ابری استفاده کن.':ai.error||'کلید سرویس AI در Vercel تنظیم نشده است.');
- const {messages,file,mode}=validateAI(body);const cf=ai.id==='cloudflare',claude=ai.id==='anthropic',chat=ai.style==='chat';if(file&&((cf&&file.type==='application/pdf')||(!cf&&!claude&&(chat||ai.id==='ollama'))))throw new ApiError(400,cf?'مدل تصویری فعلی فقط عکس‌های PNG، JPEG و WebP را می‌پذیرد.':'این مدل فعلاً فایل تصویری نمی‌پذیرد.');
+export async function callAI(body,exam=false,providerId,modelId){
+ const choices=availableAIProviders(process.env);
+ const selected=providerId?choices.find(p=>p.provider===providerId&&p.model===modelId):undefined;
+ if(providerId&&!selected)throw new ApiError(400,'مدل انتخاب‌شده در سرور SmartClass فعال یا مجاز نیست.');
+ const env=providerId?{...process.env,AI_PROVIDER:providerId,...(providerId==='cloudflare'?{CLOUDFLARE_MODEL:modelId}:{})}:process.env;
+ const ai=aiProvider(env);
+ if(!ai.configured||ai.id==='ollama')throw new ApiError(503,ai.id==='ollama'?'مدل محلی Ollama روی Vercel اجرا نمی‌شود. از یک مدل ابری پیکربندی‌شده استفاده کن.':ai.error||'کلید سرویس هوش مصنوعی در Vercel تنظیم نشده است.');
+ const modelInfo=selected||choices.find(p=>p.provider===ai.id&&p.model===ai.model);
+ const {messages,file,mode}=validateAI(body);
+ const cf=ai.id==='cloudflare',claude=ai.id==='anthropic',chat=ai.style==='chat';
+ if(file&&(!modelInfo?.supportsFiles||file.type==='application/pdf'))throw new ApiError(400,cf?'این مدل فقط عکس‌های PNG، JPEG و WebP را می‌پذیرد.':'این مدل فعلاً فایل تصویری یا PDF را نمی‌پذیرد.');
  const sys=exam?EXAM_SYSTEM:tutor+'\\nحالت: '+mode;
  const conversations=[{role:'system',content:sys},...messages];
  const cloudflareConversations=[{role:'system',content:sys},...messages.map((m,i)=>i===messages.length-1&&file?{role:m.role,content:[{type:'text',text:m.content},{type:'image_url',image_url:{url:file.data}}]}:m)];
@@ -23,7 +30,7 @@ export async function callAI(body,exam=false,providerId){
  });
  let payload;
  if(claude)payload={model:ai.model,system:sys,messages:claudeMessages,max_tokens:exam?6000:1800,temperature:0.2};
- else if(cf)payload={model:ai.model,messages:file?cloudflareConversations:conversations,max_tokens:exam?6000:1800,temperature:0.3,stream:false,...(file?{chat_template_kwargs:{enable_thinking:false}}:{})};
+ else if(cf)payload={model:ai.model,messages:file?cloudflareConversations:conversations,max_tokens:exam?6000:1800,temperature:0.3,stream:false,...(file&&ai.model===CLOUDFLARE_MODEL?{chat_template_kwargs:{enable_thinking:false}}:{})};
  else if(chat)payload={model:ai.model,messages:conversations,stream:false,max_tokens:exam?6000:1800,...(ai.id==='openrouter'?{reasoning:{exclude:true}}:{})};
  else {const list=messages.map((m,i)=>i===messages.length-1&&file?{role:m.role,content:[{type:'input_text',text:m.content},file.type==='application/pdf'?{type:'input_file',filename:'lesson.pdf',file_data:file.data}:{type:'input_image',image_url:file.data,detail:'auto'}]}:m);payload={model:ai.model,instructions:sys,input:list,max_output_tokens:exam?6000:1800,store:false}}
  const endpoint=cf?`https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/ai/v1/chat/completions`:ai.endpoint;
@@ -42,8 +49,10 @@ async function requireAIAccess(req){
 }
 export function aiModelsRoute(req,res){
  const models=availableAIProviders(process.env);
- const configured=String(process.env.AI_PROVIDER||'').trim().toLowerCase();
- return send(res,200,{models,active:models.some(m=>m.id===configured)?configured:(models[0]?.id||'')});
+ const provider=String(process.env.AI_PROVIDER||'').trim().toLowerCase();
+ const model=provider==='cloudflare'?String(process.env.CLOUDFLARE_MODEL||CLOUDFLARE_MODEL):models.find(m=>m.provider===provider)?.model;
+ const active=models.find(m=>m.provider===provider&&m.model===model)?.key||models[0]?.key||'';
+ return send(res,200,{models,active});
 }
 function xmlEscape(value){return Array.from(String(value)).filter(ch=>{const code=ch.charCodeAt(0);return code===9||code===10||code===13||code>=32;}).join('').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');}
 export async function speechRoute(req,res){
@@ -85,7 +94,7 @@ export async function aiRoute(req,res,path){
  if(exam)await requireUser(req,['teacher','admin']);else await requireAIAccess(req);
  const b=await input(req,5_500_000);
  let spec;if(exam)spec=validateSpec(b);
- const out=await callAI(exam?examRequest(spec):b,exam,exam?undefined:b.provider);
+ const out=await callAI(exam?examRequest(spec):b,exam,exam?undefined:b.provider,exam?undefined:b.model);
  if(exam)return send(res,200,{exam:parseExam(out.text,spec),model:out.model,provider:out.provider});
  return send(res,200,out);
 }
