@@ -24,6 +24,7 @@ const state = {
   recordingUploadPromise: null,
   recordingBytes: 0,
   recordingId: '',
+  recordingExisting: null,
   recordingMaxBytes: 104857600
 };
 const storageKey = code => 'smartclass.online-exam.' + code;
@@ -152,6 +153,16 @@ function updateRecordingControls() {
   if (!enabled) return;
   const button = $('recording-start-button');
   const supported = !!(navigator.mediaDevices?.getDisplayMedia && chooseRecordingMimeType());
+  if (state.recordingExisting === 'ready') {
+    button.hidden = true;
+    setRecordingStatus('ویدئوی این تلاش قبلاً در آرشیو خصوصی ثبت شده است.');
+    return;
+  }
+  if (state.recordingExisting === 'uploading') {
+    button.disabled = true;
+    setRecordingStatus('برای این تلاش یک بارگذاری قبلی ثبت شده است؛ وضعیت آن باید توسط آموزگار بررسی شود.', true);
+    return;
+  }
   if (!supported && !state.recorder) {
     button.disabled = true;
     setRecordingStatus('این مرورگر ضبط صفحه را پشتیبانی نمی‌کند. هیچ ضبطی انجام نمی‌شود؛ آزمون بدون ضبط ادامه دارد.');
@@ -243,6 +254,7 @@ async function uploadFinishedRecording() {
       body: {consent: true, mimeType, scope: state.recordingScope}
     });
     state.recordingId = init.recordingId;
+    state.recordingExisting = 'uploading';
     const uploaded = await fetch(init.uploadUrl, {
       method: 'PUT',
       headers: {'Content-Type': mimeType},
@@ -255,9 +267,11 @@ async function uploadFinishedRecording() {
       token: state.attemptToken,
       body: {recordingId: init.recordingId, sizeBytes: blob.size, durationSeconds}
     });
-    setRecordingStatus('ویدئو با موفقیت در آرشیو خصوصی مدرسه ثبت شد.');
+    state.recordingExisting = 'ready';
+    setRecordingStatus('ویدئو با موفقیت در آرشیو خصوصی مدرسه ثبت شد؛ فقط آموزگار مجاز و مدیر می‌توانند آن را ببینند.');
   } catch (error) {
     if (state.recordingId) {
+      state.recordingExisting = 'failed';
       void api('/api/exams/' + state.code + '/recording-failed', {
         method: 'POST', token: state.attemptToken, body: {recordingId: state.recordingId}
       }).catch(() => {});
@@ -272,6 +286,7 @@ async function uploadFinishedRecording() {
     $('recording-active-indicator').hidden = true;
     $('recording-start-button').hidden = false;
     $('recording-start-button').disabled = false;
+    updateRecordingControls();
   }
 }
 async function stopScreenRecording() {
@@ -303,6 +318,7 @@ async function restoreAttempt() {
     const result = await api('/api/exams/' + state.code + '/attempt', {token: saved.token});
     state.attemptToken = saved.token;
     state.exam = result.exam;
+    state.recordingExisting = result.recordingStatus || null;
     state.questions = result.exam.questions || [];
     state.deadlineAt = result.deadlineAt || null;
     const serverAnswers = result.answers && typeof result.answers === 'object' ? result.answers : {};
@@ -517,6 +533,7 @@ function showExam() {
   $('active-meta').textContent = state.exam.subject + ' · پایهٔ ' + fa(state.exam.grade) + ' · ' + fa(state.questions.length) + ' سؤال · ' + fa(state.questions.reduce((sum,q)=>sum+Number(q.points??1),0)) + ' نمره';
   renderQuestionNav();
   renderQuestion();
+  updateRecordingControls();
 }
 $('previous-button').addEventListener('click', () => {
   if (state.current > 0) {
