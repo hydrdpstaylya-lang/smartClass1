@@ -223,6 +223,10 @@ function renderQuestion() {
   $('question-counter').textContent = 'سؤال ' + fa(state.current + 1) + ' از ' + fa(state.questions.length);
   $('question-kind').textContent = labels[q.type] || 'سؤال';
   $('question-prompt').textContent = q.prompt;
+  const cognitiveLabels = {remember:'یادآوری',understand:'درک و فهم',apply:'کاربرد',analyze:'تحلیل',evaluate:'ارزشیابی',create:'تفکر خلاق'};
+  const skillText = [q.skill || '',cognitiveLabels[q.cognitiveLevel] || ''].filter(Boolean).join(' · ');
+  $('question-skill').textContent = skillText;
+  $('question-skill').hidden = !skillText;
   const area = $('answer-area');
   area.replaceChildren();
   if (q.type === 'choice') {
