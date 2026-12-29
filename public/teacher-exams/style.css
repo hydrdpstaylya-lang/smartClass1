@@ -149,3 +149,7 @@ dialog::backdrop{background:#142b4866}
 .paper-meta-table,.blueprint-table,.paper-heading,.question{position:relative;z-index:1}
 @media(max-width:800px){#document.paper{min-height:0;padding:25px 20px}.preview-question-list.two-columns{grid-template-columns:1fr}.paper-meta-table{font-size:8px}.paper-meta-table th,.paper-meta-table td{padding:4px 3px}}
 @media print{#document.paper:after{position:fixed;inset:4mm}.preview-question-list.two-columns{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.source-upload{display:inline-flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid #dfe7f0;border-radius:10px;background:#fff;color:#294a69;font-size:11px;cursor:pointer}
+.source-upload input{max-width:210px;font:inherit;font-size:10px}
+.source-file-status{display:block;color:#71869b;font-size:10px;line-height:1.9;margin:8px 0}
