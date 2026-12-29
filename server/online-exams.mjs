@@ -210,7 +210,7 @@ export function onlineExams(db) {
           scores[String(index)] = value;
         }
         const manualScore = Object.values(scores).reduce((sum, value) => sum + value, 0);
-        db.prepare('UPDATE exam_submissions SET manual_scores=?,manual_score=?,status=?,updated_at=COALESCE(updated_at,submitted_at) WHERE id=? AND publication_id=?')
+        db.prepare('UPDATE exam_submissions SET manual_scores=?,manual_score=?,status=? WHERE id=? AND publication_id=?')
           .run(JSON.stringify(scores), manualScore, 'graded', row.id, existing.id);
         return done({ok: true, manualScore, autoScore: row.auto_score, maxScore: row.max_score, percent: Math.round((Number(row.auto_score) + manualScore) / Math.max(1, Number(row.max_score)) * 100)});
       }
