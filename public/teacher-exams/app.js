@@ -275,6 +275,9 @@ function renderResults(items){
   const row=elem('article',{class:'online-result-row'});
   const info=elem('div',{class:'online-result-info'});
   info.append(elem('b',{text:item.student_name}),elem('small',{text:(item.class_name||'بدون نام کلاس')+' · '+(item.submitted_at?new Date(item.submitted_at).toLocaleString('fa-IR'):'ثبت شده')}));
+  const integrity=item.integrity||{};
+  info.append(elem('small',{class:'integrity-meta',text:'گزارش مرورگر: '+fa(integrity.tabHiddenCount||0)+' بار خروج از برگه · '+fa(integrity.connectionLossCount||0)+' قطعی اتصال'}));
+  if(integrity.needsTeacherReview)info.append(elem('small',{class:'integrity-flag',text:'نشانه‌ها نیازمند بررسی انسانی‌اند؛ این گزارش اثبات تقلب نیست.'}));
   const score=elem('span',{class:'online-result-score',text:item.status==='needs_review'?'نیازمند تصحیح':fa(Number(item.auto_score||0)+Number(item.manual_score||0))+' از '+fa(item.max_score)});
   const open=elem('button',{class:'button small',text:'بررسی پاسخ‌ها',type:'button'});
   open.onclick=()=>void openSubmission(item.id);
@@ -285,10 +288,11 @@ function csvCell(value){
  const text=String(value??'');return '"'+text.replace(/"/g,'""')+'"';
 }
 function downloadResultsCsv(items){
- const rows=[['نام دانش‌آموز','کلاس','زمان ثبت','نمرهٔ خودکار','نمرهٔ تشریحی','حداکثر نمره','وضعیت','مدت پاسخ‌گویی (ثانیه)']];
+ const rows=[['نام دانش‌آموز','کلاس','زمان ثبت','نمرهٔ خودکار','نمرهٔ تشریحی','حداکثر نمره','وضعیت','مدت پاسخ‌گویی (ثانیه)','خروج از برگه (گزارش مرورگر)','قطعی اتصال','نیازمند بررسی انسانی']];
  for(const item of items){
   const status=item.status==='needs_review'?'نیازمند تصحیح':item.status==='graded'?'تصحیح‌شده':'در حال انجام';
-  rows.push([item.student_name,item.class_name,item.submitted_at?new Date(item.submitted_at).toLocaleString('fa-IR'):'',item.auto_score,item.manual_score,item.max_score,status,item.elapsed_seconds]);
+  const integrity=item.integrity||{};
+  rows.push([item.student_name,item.class_name,item.submitted_at?new Date(item.submitted_at).toLocaleString('fa-IR'):'',item.auto_score,item.manual_score,item.max_score,status,item.elapsed_seconds,integrity.tabHiddenCount||0,integrity.connectionLossCount||0,integrity.needsTeacherReview?'بله':'خیر']);
  }
  const csv='\\uFEFF'+rows.map(row=>row.map(csvCell).join(',')).join('\\r\\n');
  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
@@ -310,6 +314,19 @@ async function openSubmission(id){
   const title=elem('div',{class:'results-heading'});
   title.append(elem('b',{text:'کارنامهٔ '+submission.studentName}),elem('span',{text:submission.className||'بدون نام کلاس'}));box.append(title);
   box.append(elem('p',{class:'muted',text:'زمان پاسخ‌گویی: '+fa(Math.floor(submission.elapsedSeconds/60))+' دقیقه · نمرهٔ خودکار: '+fa(submission.autoScore)+' از '+fa(submission.maxScore)}));
+  const integrity=submission.integrity||{};
+  const report=elem('section',{class:'integrity-report'});
+  report.append(elem('b',{text:'گزارش یکپارچگی جلسه'}));
+  report.append(elem('p',{text:'خروج از برگه: '+fa(integrity.tabHiddenCount||0)+' بار · قطعی اتصال: '+fa(integrity.connectionLossCount||0)+' بار · بازگشت اتصال: '+fa(integrity.connectionRestoredCount||0)+' بار'}));
+  report.append(elem('small',{text:'این داده‌ها فقط رخدادهای گزارش‌شده توسط مرورگرند؛ ممکن است دلایل عادی داشته باشند و به‌تنهایی اثبات تخلف نیستند.'}));
+  if(integrity.needsTeacherReview)report.append(elem('strong',{class:'integrity-flag',text:'پیشنهاد سامانه: بررسی انسانی و گفت‌وگو با دانش‌آموز'}));
+  const eventLabels={tab_hidden:'خروج از برگه',connection_lost:'قطع اتصال',connection_restored:'بازگشت اتصال'};
+  if(Array.isArray(integrity.events)&&integrity.events.length){
+   const list=elem('ul');
+   integrity.events.forEach(event=>list.append(elem('li',{text:(eventLabels[event.type]||'رخداد')+' · '+new Date(event.at).toLocaleString('fa-IR')})));
+   report.append(list);
+  }
+  box.append(report);
   const manualScores={};
   let shortCount=0;
   submission.questions.forEach(q=>{
