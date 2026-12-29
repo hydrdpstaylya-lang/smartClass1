@@ -23,6 +23,24 @@
  <div class="paper empty-paper" id="empty"><div class="empty-icon" aria-hidden="true"><span>✦</span><i></i><i></i><i></i></div><span class="small-label">جای یک آزمون خوب خالی است</span><h2>برای کلاس بعدی، آماده‌تر باش.</h2><p>تنظیمات سمت راست را بررسی کن و<br>«ساخت آزمون هوشمند» را بزن.</p><div class="empty-steps"><span><b>۱</b> انتخاب موضوع</span><span><b>۲</b> بازبینی سؤال‌ها</span><span><b>۳</b> چاپ و استفاده</span></div></div>
  <article class="paper" id="document" hidden></article>
  <div class="output-footer"><span id="output-note">پاسخ‌نامه جدا از برگهٔ دانش‌آموز چاپ می‌شود.</span><div><button class="button" id="export" disabled>دریافت متن</button><button class="button" id="print-key" disabled>چاپ پاسخ‌نامه</button><button class="button primary" id="print-student" disabled>چاپ برگهٔ دانش‌آموز <span aria-hidden="true">↗</span></button></div></div>
+ <section class="online-publish" id="online-publish" hidden>
+  <div class="online-heading"><span class="step-number">۳</span><div><h2>انتشار آزمون آنلاین</h2><p>برای دانش‌آموزان کد و لینک اختصاصی بساز؛ پاسخ‌ها در حساب آموزگار ثبت می‌شوند.</p></div></div>
+  <div class="online-options">
+   <label class="field">مدت آزمون<select id="online-duration"><option value="0">بدون محدودیت زمانی</option><option value="15">۱۵ دقیقه</option><option value="30">۳۰ دقیقه</option><option value="45">۴۵ دقیقه</option><option value="60">۶۰ دقیقه</option><option value="90">۹۰ دقیقه</option><option value="120">۱۲۰ دقیقه</option><option value="180">۱۸۰ دقیقه</option></select></label>
+   <label class="online-check"><input type="checkbox" id="shuffle-questions" checked><span>ترتیب سؤال‌ها برای هر دانش‌آموز متفاوت باشد</span></label>
+   <label class="online-check"><input type="checkbox" id="shuffle-options"><span>ترتیب گزینه‌ها جابه‌جا شود</span></label>
+   <label class="online-check"><input type="checkbox" id="show-results" checked><span>نمایش نتیجهٔ آزمون به دانش‌آموز</span></label>
+  </div>
+  <div class="online-actions"><button class="button primary" id="publish-online" disabled>ساخت لینک و کد آزمون</button><button class="button" id="results-open" disabled>مشاهدهٔ پاسخ‌ها و کارنامه</button><button class="text-button" id="disable-publication" disabled>بستن آزمون</button></div>
+  <div id="publication-result" class="publication-result" hidden>
+   <div><b>کد ورود دانش‌آموزان</b><strong id="publication-code" dir="ltr"></strong></div>
+   <label class="field">لینک مستقیم آزمون<input id="exam-link" readonly dir="ltr"></label>
+   <button class="button" id="copy-exam-link">کپی لینک</button>
+   <p id="publication-status" class="muted"></p>
+  </div>
+  <div id="exam-results" class="exam-results" hidden></div>
+  <div id="result-detail" class="result-detail" hidden></div>
+ </section>
  </section></div>
 </main>
 <dialog id="history" aria-labelledby="history-title"><header><div><span class="eyebrow">آرشیو شخصی آموزگار</span><h2 id="history-title">آزمون‌های من</h2></div><button class="close-button" id="history-close" aria-label="بستن آزمون‌های من">×</button></header><p class="muted">آزمون‌ها در حساب خودت روی همین سرور ذخیره می‌شوند.</p><div id="history-list"></div></dialog>

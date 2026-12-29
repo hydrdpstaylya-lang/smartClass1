@@ -1,4 +1,5 @@
 import {teacherExams,requireEducator,validateSpec,examRequest,parseExam,EXAM_SYSTEM} from './teacher-exams.mjs'
+import {onlineExams} from './online-exams.mjs'
 import {accounts} from './accounts.mjs'
 import {school} from './school.mjs'
 import {aiProvider,ollamaRuntime,FAST_OLLAMA_MODEL,OLLAMA_FAST_MODE,OLLAMA_STANDARD_MODE,OPENROUTER_MODE,CLOUDFLARE_MODE} from './ai-provider.mjs'
@@ -20,6 +21,7 @@ export function createApp({dbPath='./data/smartclass.sqlite',env=process.env,ups
  const account=accounts(db,env);
  const schoolRoutes=school(db);
  const examRoutes=teacherExams(db);
+ const onlineExamRoutes=onlineExams(db);
  const rate=limiter();let inflight=0;const daily=Math.max(1,Math.min(10000,Number(env.AI_DAILY_LIMIT)||100));const ai=aiProvider(env),gap=ai.id==='gapgpt',aval=ai.id==='avalai',groq=ai.id==='groq',ollama=ai.id==='ollama',router=ai.id==='openrouter',cf=ai.id==='cloudflare',claude=ai.id==='anthropic',chat=ai.style==='chat';const {apiKey,model,configured}=ai
  const send=(res,status,data)=>{if(res.writableEnded||res.destroyed)return;res.writeHead(status,{'Content-Type':'application/json;charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data))}
  const member=(req,room)=>{const raw=String(req.headers.authorization||'').replace(/^Bearer /,'');if(raw.length<20)throw new HttpError(401,'دوباره با کد کلاس وارد شو.');const m=db.prepare('SELECT * FROM members WHERE hash=? AND room=?').get(digest(raw),room);const r=db.prepare('SELECT * FROM rooms WHERE code=? AND expires>?').get(room,Date.now());if(!m||!r)throw new HttpError(403,'دسترسی کلاس معتبر نیست یا کلاس منقضی شده است.');return m}
