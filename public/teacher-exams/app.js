@@ -266,9 +266,10 @@ function renderResults(items){
  heading.append(exportButton);box.append(heading);
  const graded=items.filter(item=>item.status==='graded');
  const pendingReview=items.filter(item=>item.status==='needs_review').length;
+ const totalFocusEvents=items.reduce((sum,item)=>sum+Number(item.integrity_events||0),0);
  const average=graded.length?graded.reduce((sum,item)=>sum+(Number(item.auto_score||0)+Number(item.manual_score||0))/Math.max(1,Number(item.max_score||0))*100,0)/graded.length:null;
  const metrics=elem('div',{class:'result-metrics'});
- for(const [label,value] of [['شرکت‌کنندگان',fa(items.length)],['نیازمند تصحیح',fa(pendingReview)],['میانگین نمرهٔ نهایی',average===null?'—':fa(Math.round(average))+'٪']]){
+ for(const [label,value] of [['شرکت‌کنندگان',fa(items.length)],['نیازمند تصحیح',fa(pendingReview)],['رخدادهای تمرکز',fa(totalFocusEvents)],['میانگین نمرهٔ نهایی',average===null?'—':fa(Math.round(average))+'٪']]){
   const card=elem('div',{class:'result-metric'});card.append(elem('small',{text:label}),elem('strong',{text:value}));metrics.append(card);
  }
  box.append(metrics);
@@ -317,7 +318,7 @@ async function openSubmission(id){
   const eventCounts=integrityEvents.reduce((counts,event)=>{counts[event.event_type]=(counts[event.event_type]||0)+1;return counts;},{});
   const integrityCard=elem('section',{class:'integrity-report'});
   integrityCard.append(elem('b',{text:'گزارش تمرکز آزمون'}));
-  integrityCard.append(elem('p',{text:integrityEvents.length?('مجموع '+fa(integrityEvents.length)+' رخداد ثبت شده است؛ این گزارش به‌تنهایی اثبات تقلب نیست.'):'هیچ رخداد تمرکزی ثبت نشده است.'}));
+  integrityCard.append(elem('p',{text:!publication?.integrityMonitoring?'گزارش تمرکز برای این آزمون فعال نبوده است.':integrityEvents.length?('مجموع '+fa(integrityEvents.length)+' رخداد ثبت شده است؛ این گزارش به‌تنهایی اثبات تقلب نیست.'):'گزارش فعال بوده و هیچ رخدادی ثبت نشده است.'}));
   if(integrityEvents.length){
    integrityCard.append(elem('small',{text:'پنهان‌شدن تب: '+fa(eventCounts.tab_hidden||0)+' · خارج‌شدن پنجره از حالت فعال: '+fa(eventCounts.window_blur||0)}));
    const eventList=elem('ul',{class:'integrity-event-list'});
