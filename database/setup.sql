@@ -60,6 +60,7 @@ create table if not exists public.sc_exam_submissions(
 create index if not exists sc_exam_submissions_publication on public.sc_exam_submissions(publication_id,submitted_at desc);
 
 alter table public.sc_exam_publications add column if not exists integrity_monitoring boolean not null default false;
+alter table public.sc_exam_publications add column if not exists screen_recording_enabled boolean not null default false;
 create table if not exists public.sc_exam_integrity_events(
  id uuid primary key,
  publication_id uuid not null references public.sc_exam_publications(id) on delete cascade,
