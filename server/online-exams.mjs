@@ -3,6 +3,14 @@ import {requireEducator} from './teacher-exams.mjs';
 import {digest, HttpError, text} from './security.mjs';
 
 const fail = (status, message) => { throw new HttpError(status, message); };
+const activityTypes = new Set(['visibility_hidden', 'offline', 'online', 'heartbeat']);
+const summarizeActivity = events => events.reduce((summary, event) => {
+  if (event.event_type === 'visibility_hidden') summary.visibilityHidden++;
+  if (event.event_type === 'offline') summary.offline++;
+  if (event.event_type === 'online') summary.online++;
+  summary.lastEventAt = Math.max(summary.lastEventAt || 0, Number(event.created) || 0) || null;
+  return summary;
+}, {visibilityHidden: 0, offline: 0, online: 0, lastEventAt: null});
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 const shuffle = items => {
   const out = [...items];
@@ -106,9 +114,20 @@ export function onlineExams(db) {
     "started_at INTEGER NOT NULL, deadline_at INTEGER, submitted_at INTEGER," +
     "presentation TEXT NOT NULL, answers TEXT NOT NULL DEFAULT '{}', manual_scores TEXT NOT NULL DEFAULT '{}'," +
     "auto_score REAL NOT NULL DEFAULT 0, manual_score REAL NOT NULL DEFAULT 0, max_score INTEGER NOT NULL," +
-    "status TEXT NOT NULL DEFAULT 'in_progress', elapsed_seconds INTEGER NOT NULL DEFAULT 0);" +
-    "CREATE INDEX IF NOT EXISTS exam_submissions_publication ON exam_submissions(publication_id, submitted_at);"
+    "status TEXT NOT NULL DEFAULT 'in_progress', elapsed_seconds INTEGER NOT NULL DEFAULT 0, last_activity INTEGER NOT NULL DEFAULT 0);" +
+    "CREATE INDEX IF NOT EXISTS exam_submissions_publication ON exam_submissions(publication_id, submitted_at);" +
+    "CREATE TABLE IF NOT EXISTS exam_events(" +
+    "id TEXT PRIMARY KEY, publication_id TEXT NOT NULL REFERENCES exam_publications(id) ON DELETE CASCADE," +
+    "submission_id TEXT NOT NULL REFERENCES exam_submissions(id) ON DELETE CASCADE," +
+    "event_type TEXT NOT NULL CHECK(event_type IN ('visibility_hidden','offline','online')), created INTEGER NOT NULL);" +
+    "CREATE INDEX IF NOT EXISTS exam_events_publication ON exam_events(publication_id, created DESC);" +
+    "CREATE INDEX IF NOT EXISTS exam_events_submission ON exam_events(submission_id, created DESC);"
   );
+  const submissionColumns = db.prepare('PRAGMA table_info(exam_submissions)').all();
+  if (!submissionColumns.some(column => column.name === 'last_activity')) {
+    db.exec('ALTER TABLE exam_submissions ADD COLUMN last_activity INTEGER NOT NULL DEFAULT 0');
+    db.exec('UPDATE exam_submissions SET last_activity=COALESCE(submitted_at,started_at) WHERE last_activity=0');
+  }
   const publicationColumns = db.prepare('PRAGMA table_info(exam_publications)').all();
   if (!publicationColumns.some(column => column.name === 'exam_body')) {
     db.exec('ALTER TABLE exam_publications ADD COLUMN exam_body TEXT');
@@ -180,11 +199,43 @@ export function onlineExams(db) {
         return done({ok: true, active: body.active});
       }
       if (action === 'results' && req.method === 'GET' && !submissionId) {
-        if (!existing) return done({results: [], total: 0});
+        if (!existing) return done({results: [], total: 0, active: [], analysis: []});
         const rows = db.prepare(
           "SELECT id,student_name,class_name,submitted_at,auto_score,manual_score,max_score,status,elapsed_seconds FROM exam_submissions WHERE publication_id=? AND status<>'in_progress' ORDER BY submitted_at DESC LIMIT 300"
         ).all(existing.id);
-        return done({results: rows, total: rows.length});
+        const activeRows = db.prepare(
+          "SELECT id,student_name,class_name,started_at,last_activity FROM exam_submissions WHERE publication_id=? AND submitted_at IS NULL ORDER BY last_activity DESC LIMIT 300"
+        ).all(existing.id);
+        const allEvents = db.prepare('SELECT submission_id,event_type,created FROM exam_events WHERE publication_id=? ORDER BY created DESC LIMIT 10000').all(existing.id);
+        const eventsByAttempt = new Map();
+        for (const event of allEvents) {
+          const bucket = eventsByAttempt.get(event.submission_id) || [];
+          bucket.push(event);
+          eventsByAttempt.set(event.submission_id, bucket);
+        }
+        const activityFor = id => summarizeActivity(eventsByAttempt.get(id) || []);
+        const results = rows.map(row => ({...row, activity: activityFor(row.id)}));
+        const active = activeRows.map(row => ({...row, activity: activityFor(row.id)}));
+        const exam = JSON.parse(existing.exam_body || examRow.body);
+        const answerRows = db.prepare("SELECT answers FROM exam_submissions WHERE publication_id=? AND status<>'in_progress' ORDER BY submitted_at DESC LIMIT 300").all(existing.id);
+        const analysis = exam.questions.map((question, index) => {
+          let answered = 0, correct = 0;
+          for (const row of answerRows) {
+            const answers = JSON.parse(row.answers || '{}');
+            const answer = answers[String(index)];
+            const hasAnswer = question.type === 'choice'
+              ? !!answer && Number.isInteger(answer.choiceId)
+              : question.type === 'boolean' ? typeof answer === 'boolean'
+              : typeof answer === 'string' && answer.trim().length > 0;
+            if (hasAnswer) answered++;
+            if (question.type === 'choice' && answer?.choiceId === question.correctIndex) correct++;
+            if (question.type === 'boolean' && answer === question.correctValue) correct++;
+            if (question.type === 'fill' && hasAnswer && normalizeFillAnswer(answer) === normalizeFillAnswer(question.answer)) correct++;
+          }
+          return {index, prompt: question.prompt, type: question.type, skill: question.skill || '', submitted: answerRows.length, answered, correct,
+            accuracy: question.type === 'short' ? null : Math.round(correct / Math.max(1, answerRows.length) * 100)};
+        });
+        return done({results, total: results.length, active, analysis});
       }
       if (action === 'results' && req.method === 'GET' && submissionId && !gradeAction) {
         if (!existing) fail(404, 'لینک آزمون پیدا نشد.');
@@ -211,12 +262,13 @@ export function onlineExams(db) {
           manualScore: Object.hasOwn(manualScores, String(index)) ? manualScores[String(index)] : null,
           explanation: q.explanation || ''
         }));
+        const events = db.prepare('SELECT event_type,created FROM exam_events WHERE submission_id=? ORDER BY created DESC LIMIT 200').all(row.id);
         return done({
           submission: {
             id: row.id, studentName: row.student_name, className: row.class_name,
             submittedAt: row.submitted_at, elapsedSeconds: row.elapsed_seconds,
             autoScore: row.auto_score, manualScore: row.manual_score, maxScore: row.max_score,
-            status: row.status, questions
+            status: row.status, questions, events, activity: summarizeActivity(events)
           }
         });
       }
@@ -243,7 +295,7 @@ export function onlineExams(db) {
       return done({error: 'مسیر نتیجهٔ آزمون پیدا نشد.'}, 404);
     }
 
-    const publicMatch = path.match(/^\/api\/exams\/([A-Z0-9]{8})(?:\/(start|submit|attempt))?$/);
+    const publicMatch = path.match(/^\/api\/exams\/([A-Z0-9]{8})(?:\/(start|submit|attempt|event))?$/);
     if (!publicMatch) return false;
     const [, rawCode, action] = publicMatch;
     const publicationRow = loadPublication(rawCode.toUpperCase());
@@ -278,7 +330,23 @@ export function onlineExams(db) {
       const maxScore = publicExam.questions.reduce((sum, question) => sum + Number(question.points ?? 1), 0);
       db.prepare('INSERT INTO exam_submissions(id,publication_id,access_hash,student_name,class_name,started_at,deadline_at,presentation,max_score,status) VALUES(?,?,?,?,?,?,?,?,?,?)')
         .run(id, publicationRow.id, digest(token), studentName, className, now, deadlineAt, JSON.stringify(presentation), maxScore, 'in_progress');
+      db.prepare('UPDATE exam_submissions SET last_activity=? WHERE id=?').run(now, id);
       return done({attemptToken: token, startedAt: now, deadlineAt, exam: {...metadata, questions: presentation}}, 201);
+    }
+    if (action === 'event' && req.method === 'POST') {
+      if (!attempt) fail(401, 'جلسهٔ آزمون پیدا نشد؛ کد را دوباره وارد کن.');
+      if (attempt.submitted_at) fail(409, 'آزمون قبلاً ثبت نهایی شده است.');
+      const body = await readJSON(req, 2000);
+      const eventType = body.eventType;
+      if (!activityTypes.has(eventType)) fail(400, 'نوع رویداد آزمون معتبر نیست.');
+      rate.check('exam-activity:' + (req.socket.remoteAddress || 'unknown'), 90);
+      const now = Date.now();
+      db.prepare('UPDATE exam_submissions SET last_activity=? WHERE id=? AND submitted_at IS NULL').run(now, attempt.id);
+      if (eventType !== 'heartbeat') {
+        db.prepare('INSERT INTO exam_events(id,publication_id,submission_id,event_type,created) VALUES(?,?,?,?,?)')
+          .run(randomUUID(), publicationRow.id, attempt.id, eventType, now);
+      }
+      return done({ok: true, savedAt: now});
     }
     if (action === 'attempt' && req.method === 'GET') {
       if (!attempt) fail(401, 'جلسهٔ آزمون پیدا نشد؛ کد را دوباره وارد کن.');
@@ -301,8 +369,8 @@ export function onlineExams(db) {
       const body = await readJSON(req, 30000);
       if (!object(body.answers)) fail(400, 'ساختار پاسخ‌ها معتبر نیست.');
       const scored = scoreFor(publicExam, body.answers);
-      db.prepare('UPDATE exam_submissions SET answers=? WHERE id=? AND submitted_at IS NULL')
-        .run(JSON.stringify(scored.cleanAnswers), attempt.id);
+      db.prepare('UPDATE exam_submissions SET answers=?,last_activity=? WHERE id=? AND submitted_at IS NULL')
+        .run(JSON.stringify(scored.cleanAnswers), now, attempt.id);
       return done({ok: true, savedAt: now});
     }
     if (action === 'submit' && req.method === 'POST') {
@@ -316,8 +384,8 @@ export function onlineExams(db) {
       const scored = scoreFor(publicExam, body.answers);
       const elapsed = Math.max(0, Math.min(86400, Math.floor((now - attempt.started_at) / 1000)));
       const status = scored.shortCount ? 'needs_review' : 'graded';
-      db.prepare('UPDATE exam_submissions SET submitted_at=?,answers=?,auto_score=?,manual_score=0,manual_scores=?,status=?,elapsed_seconds=? WHERE id=? AND submitted_at IS NULL')
-        .run(now, JSON.stringify(scored.cleanAnswers), scored.autoScore, '{}', status, elapsed, attempt.id);
+      db.prepare('UPDATE exam_submissions SET submitted_at=?,answers=?,auto_score=?,manual_score=0,manual_scores=?,status=?,elapsed_seconds=?,last_activity=? WHERE id=? AND submitted_at IS NULL')
+        .run(now, JSON.stringify(scored.cleanAnswers), scored.autoScore, '{}', status, elapsed, now, attempt.id);
       const updated = db.prepare('SELECT * FROM exam_submissions WHERE id=?').get(attempt.id);
       return done({ok: true, submitted: true, result: studentResult(updated, publicationRow)});
     }
