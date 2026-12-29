@@ -11,7 +11,8 @@ const state = {
   submitting: false,
   timer: null,
   saveTimer: null,
-  saving: false
+  saving: false,
+  saveQueued: false
 };
 const storageKey = code => 'smartclass.online-exam.' + code;
 
@@ -290,7 +291,11 @@ function scheduleServerSave() {
   state.saveTimer = setTimeout(() => void saveAnswersToServer(), 900);
 }
 async function saveAnswersToServer() {
-  if (!state.attemptToken || state.submitting || state.saving) return;
+  if (!state.attemptToken || state.submitting) return;
+  if (state.saving) {
+    state.saveQueued = true;
+    return;
+  }
   state.saving = true;
   try {
     await api('/api/exams/' + state.code + '/attempt', {
@@ -301,6 +306,10 @@ async function saveAnswersToServer() {
     setSaveStatus('ذخیرهٔ سرور انجام نشد؛ اتصال اینترنت را بررسی کن.', true);
   } finally {
     state.saving = false;
+    if (state.saveQueued && !state.submitting) {
+      state.saveQueued = false;
+      scheduleServerSave();
+    }
   }
 }
 function showExam() {
@@ -331,6 +340,8 @@ async function submitExam(expired) {
   clearTimeout(state.saveTimer);
   while (state.saving) await new Promise(resolve => setTimeout(resolve, 30));
   await saveAnswersToServer();
+  clearTimeout(state.saveTimer);
+  state.saveQueued = false;
   state.submitting = true;
   $('submit-button').disabled = true;
   try {
