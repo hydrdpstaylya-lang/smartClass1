@@ -1,14 +1,174 @@
 import {randomUUID} from 'node:crypto';
-import {ApiError,db,eq,requireUser,input,send} from './db.mjs';
+import {ApiError,db,eq,hash,randomToken,requireUser,input,send} from './db.mjs';
 import {validateExam,SUBJECTS} from '../server/teacher-exams.mjs';
-export async function exams(req,res,path){const u=await requireUser(req,['teacher','admin']);const method=req.method;
- if(path==='/teacher-exams'&&method==='GET'){const rows=await db('sc_teacher_exams','select=id,title,subject,grade,count,revision,created,updated&owner='+eq(u.id)+'&order=updated.desc&limit=100');return send(res,200,{user:u,subjects:SUBJECTS,total:rows.length,exams:rows})}
- const m=path.match(/^\/teacher-exams\/([0-9a-f-]{36})$/);let record;
- if(m){const rows=await db('sc_teacher_exams','select=*&id='+eq(m[1])+'&owner='+eq(u.id));record=rows[0];if(!record)throw new ApiError(404,'آزمون پیدا نشد.');if(method==='GET')return send(res,200,{id:record.id,revision:record.revision,exam:record.body,created:record.created,updated:record.updated});if(method==='DELETE'){await db('sc_teacher_exams','id='+eq(record.id)+'&owner='+eq(u.id),'DELETE');return send(res,200,{ok:true})}}
- if((!m&&path==='/teacher-exams'&&method==='POST')||(m&&method==='PUT')){
- const b=await input(req,110000),exam=validateExam(b.exam),now=Date.now();
- if(m){if(b.revision!==record.revision)throw new ApiError(409,'نسخه آزمون تغییر کرده است.');const updated=await db('sc_teacher_exams','id='+eq(record.id)+'&owner='+eq(u.id)+'&revision='+eq(b.revision),'PATCH',{title:exam.title,subject:exam.subject,grade:exam.grade,count:exam.count,body:exam,revision:b.revision+1,updated:now});if(!updated.length)throw new ApiError(409,'نسخه آزمون تغییر کرده است.');return send(res,200,{id:record.id,revision:b.revision+1})}
- const id=randomUUID();await db('sc_teacher_exams','', 'POST',{id,owner:u.id,title:exam.title,subject:exam.subject,grade:exam.grade,count:exam.count,body:exam,created:now,updated:now,revision:1});return send(res,201,{id,revision:1});
+
+const object = value => value && typeof value === 'object' && !Array.isArray(value);
+const fail = (status,message) => { throw new ApiError(status,message); };
+const shuffle = items => {
+ const out=[...items];
+ for(let i=out.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[out[i],out[j]]=[out[j],out[i]];}
+ return out;
+};
+const codeOf=()=>randomToken(6).replace(/[-_]/g,'A').slice(0,8).toUpperCase();
+const statusOf=(p,now=Date.now())=>!p.active?'closed':p.start_at&&p.start_at>now?'scheduled':p.end_at&&p.end_at<=now?'closed':'open';
+const publicPublication=p=>({code:p.code,durationMinutes:p.duration_minutes,shuffleQuestions:!!p.shuffle_questions,shuffleOptions:!!p.shuffle_options,showResults:!!p.show_results,startsAt:p.start_at||null,endsAt:p.end_at||null,active:!!p.active,created:p.created,updated:p.updated});
+function presentationFor(exam,p){
+ let order=exam.questions.map((_,i)=>i);if(p.shuffle_questions)order=shuffle(order);
+ return order.map(index=>{
+  const q=exam.questions[index],item={id:index,type:q.type,prompt:q.prompt};
+  if(q.type==='choice'){let options=q.options.map((label,id)=>({id,label}));if(p.shuffle_options)options=shuffle(options);item.options=options;}
+  return item;
+ });
+}
+function scoreFor(exam,answers){
+ let autoScore=0,shortCount=0;const cleanAnswers={};
+ exam.questions.forEach((q,i)=>{
+  const raw=answers[String(i)];
+  if(q.type==='choice'){
+   if(raw&&typeof raw==='object'&&Number.isInteger(raw.choiceId)&&raw.choiceId>=0&&raw.choiceId<4){cleanAnswers[String(i)]={type:'choice',choiceId:raw.choiceId};if(raw.choiceId===q.correctIndex)autoScore++;}
+   else cleanAnswers[String(i)]=null;
+  }else{
+   shortCount++;const value=typeof raw==='string'?raw.trim():'';if(value.length>2000)fail(400,'پاسخ کوتاه بیش از اندازه طولانی است.');cleanAnswers[String(i)]=value;
+  }
+ });
+ return{autoScore,shortCount,cleanAnswers};
+}
+function studentResult(row,p){
+ if(!p.show_results||!row.submitted_at)return null;
+ const needsReview=row.status==='needs_review',auto=Number(row.auto_score||0),manual=Number(row.manual_score||0),max=Number(row.max_score||0);
+ return{autoScore:auto,manualScore:manual,maxScore:max,percent:needsReview?null:Math.round((auto+manual)/Math.max(1,max)*100),needsReview,submittedAt:row.submitted_at};
+}
+const attempts=new Map();
+function limit(req,key,max=15){
+ const ip=String(req.headers['x-forwarded-for']||'').split(',')[0].trim()||'unknown',now=Date.now(),id=key+':'+ip;
+ let item=attempts.get(id);if(!item||item.until<now)item={n:0,until:now+60000};
+ if(++item.n>max)fail(429,'تعداد تلاش‌ها زیاد است؛ کمی بعد دوباره امتحان کن.');
+ attempts.set(id,item);if(attempts.size>2000)for(const[k,v]of attempts)if(v.until<now)attempts.delete(k);
+}
+async function publicRoute(req,res,path){
+ const m=path.match(/^\/exams\/([A-Z0-9]{8})(?:\/(start|submit|attempt))?$/);
+ if(!m)return false;
+ const [,rawCode,action]=m,code=rawCode.toUpperCase();
+ const found=await db('sc_exam_publications','select=*&code='+eq(code)+'&limit=1');
+ const publication=found[0];if(!publication)fail(404,'آزمون با این کد پیدا نشد.');
+ const rows=await db('sc_teacher_exams','select=id,title,subject,grade,body&id='+eq(publication.exam_id)+'&limit=1');
+ const examRow=rows[0];if(!examRow)fail(404,'آزمون دیگر در دسترس نیست.');
+ const exam=validateExam(examRow.body);
+ const state=statusOf(publication),metadata={title:exam.title,subject:exam.subject,grade:exam.grade,count:exam.questions.length,durationMinutes:publication.duration_minutes,startsAt:publication.start_at||null,endsAt:publication.end_at||null,state,showResults:!!publication.show_results};
+ const token=String(req.headers['x-exam-attempt']||'');
+ let attempt=null;
+ if(token.length>=30&&token.length<=120){
+  const foundAttempt=await db('sc_exam_submissions','select=*&publication_id='+eq(publication.id)+'&access_hash='+eq(hash(token))+'&limit=1');
+  attempt=foundAttempt[0]||null;
+ }
+ if(!action&&req.method==='GET')return send(res,200,{exam:metadata,message:state==='scheduled'?'این آزمون هنوز آغاز نشده است.':state==='closed'?'مهلت شرکت در آزمون پایان یافته است.':''});
+ if(action==='start'&&req.method==='POST'){
+  limit(req,'start',12);if(state!=='open')fail(state==='scheduled'?423:410,state==='scheduled'?'زمان شرکت در آزمون هنوز نرسیده است.':'مهلت شرکت در این آزمون پایان یافته است.');
+  const b=await input(req,8000),studentName=typeof b.studentName==='string'?b.studentName.trim():'',className=typeof b.className==='string'?b.className.trim():'';
+  if(studentName.length<2||studentName.length>80)fail(400,'نام نمایشی باید بین ۲ تا ۸۰ نویسه باشد.');
+  if(className.length>50)fail(400,'نام کلاس بیش از اندازه طولانی است.');
+  const now=Date.now();let deadline=publication.duration_minutes?now+Number(publication.duration_minutes)*60000:null;
+  if(publication.end_at&&(!deadline||publication.end_at<deadline))deadline=publication.end_at;
+  const raw=randomToken(32),id=randomUUID(),presentation=presentationFor(exam,publication);
+  await db('sc_exam_submissions','', 'POST',{id,publication_id:publication.id,access_hash:hash(raw),student_name:studentName,class_name:className,started_at:now,deadline_at:deadline,presentation,answers:{},manual_scores:{},auto_score:0,manual_score:0,max_score:exam.questions.length,status:'in_progress',elapsed_seconds:0});
+  return send(res,201,{attemptToken:raw,startedAt:now,deadlineAt:deadline,exam:{...metadata,questions:presentation}});
+ }
+ if(action==='attempt'&&req.method==='GET'){
+  if(!attempt)fail(401,'جلسهٔ آزمون پیدا نشد؛ کد را دوباره وارد کن.');
+  return send(res,200,{submitted:!!attempt.submitted_at,deadlineAt:attempt.deadline_at,startedAt:attempt.started_at,exam:{...metadata,questions:attempt.presentation},result:studentResult(attempt,publication)});
+ }
+ if(action==='submit'&&req.method==='POST'){
+  limit(req,'submit',18);if(!attempt)fail(401,'جلسهٔ آزمون معتبر نیست؛ آزمون را دوباره آغاز کن.');
+  if(attempt.submitted_at)return send(res,200,{ok:true,submitted:true,result:studentResult(attempt,publication)});
+  const now=Date.now();if(attempt.deadline_at&&now>attempt.deadline_at+60000)fail(410,'مهلت ثبت پاسخ پایان یافته است؛ با آموزگار هماهنگ کن.');
+  const b=await input(req,30000);if(!object(b.answers))fail(400,'ساختار پاسخ‌ها معتبر نیست.');
+  const scored=scoreFor(exam,b.answers),elapsed=Math.max(0,Math.min(86400,Math.floor((now-Number(attempt.started_at))/1000))),nextStatus=scored.shortCount?'needs_review':'graded';
+  const updated=await db('sc_exam_submissions','id='+eq(attempt.id)+'&submitted_at=is.null','PATCH',{submitted_at:now,answers:scored.cleanAnswers,auto_score:scored.autoScore,manual_score:0,manual_scores:{},status:nextStatus,elapsed_seconds:elapsed});
+  if(!updated.length){const latest=await db('sc_exam_submissions','id='+eq(attempt.id)+'&limit=1');return send(res,200,{ok:true,submitted:true,result:studentResult(latest[0],publication)});}
+  const row=updated[0];return send(res,200,{ok:true,submitted:true,result:studentResult(row,publication)});
+ }
+ fail(404,'درخواست آزمون معتبر نیست.');
+}
+export async function exams(req,res,path){
+ if(path.startsWith('/exams/'))return await publicRoute(req,res,path);
+ const u=await requireUser(req,['teacher','admin']),method=req.method;
+ const m=path.match(/^\/teacher-exams\/([0-9a-f-]{36})(?:\/(publish|publication|results)(?:\/([0-9a-f-]{36})(?:\/(grade))?)?)?$/);
+ if(m){
+  const [,examId,action,submissionId,gradeAction]=m;
+  const examRows=await db('sc_teacher_exams','select=*&id='+eq(examId)+'&owner='+eq(u.id)+'&limit=1'),examRecord=examRows[0];
+  if(!examRecord)throw new ApiError(404,'آزمون پیدا نشد.');
+  const existingRows=await db('sc_exam_publications','select=*&exam_id='+eq(examId)+'&owner='+eq(u.id)+'&limit=1'),existing=existingRows[0]||null;
+  if(action==='publish'&&method==='POST'){
+   const b=await input(req,8000),duration=Number(b.durationMinutes??0),startsAt=b.startsAt==null||b.startsAt===''?null:Number(b.startsAt),endsAt=b.endsAt==null||b.endsAt===''?null:Number(b.endsAt);
+   if(!Number.isInteger(duration)||duration<0||duration>180)throw new ApiError(400,'مدت آزمون باید از صفر تا ۱۸۰ دقیقه باشد.');
+   if((startsAt!==null&&(!Number.isFinite(startsAt)||startsAt<0))||(endsAt!==null&&(!Number.isFinite(endsAt)||endsAt<0))||(startsAt!==null&&endsAt!==null&&endsAt<=startsAt))throw new ApiError(400,'زمان شروع و پایان آزمون معتبر نیست.');
+   const now=Date.now(),values={duration_minutes:duration,shuffle_questions:!!b.shuffleQuestions,shuffle_options:!!b.shuffleOptions,show_results:b.showResults!==false,start_at:startsAt,end_at:endsAt,active:true,updated:now};
+   if(existing){await db('sc_exam_publications','id='+eq(existing.id)+'&owner='+eq(u.id),'PATCH',values);existingRows[0]={...existing,...values};}
+   else{
+    const code=codeOf(),row={id:randomUUID(),exam_id:examId,owner:u.id,code,...values,created:now};
+    try{await db('sc_exam_publications','','POST',row);}catch(e){if(e.status===409)throw new ApiError(409,'کد آزمون تکراری شد؛ دوباره انتشار را بزن.');throw e;}
+    existingRows[0]=row;
+   }
+   const publication=existingRows[0];return send(res,200,{publication:publicPublication(publication),url:'/take-exam/?code='+publication.code});
+  }
+  if(action==='publication'&&method==='GET'){
+   const publication=existing;const count=publication?await db('sc_exam_submissions','select=id&publication_id='+eq(publication.id)+'&status=neq.in_progress&limit=1000'):[];
+   return send(res,200,{publication:publication?publicPublication(publication):null,submissions:count.length});
+  }
+  if(action==='publication'&&method==='PUT'){
+   if(!existing)throw new ApiError(404,'این آزمون هنوز منتشر نشده است.');
+   const b=await input(req,4000);if(typeof b.active!=='boolean')throw new ApiError(400,'وضعیت انتشار معتبر نیست.');
+   await db('sc_exam_publications','id='+eq(existing.id)+'&owner='+eq(u.id),'PATCH',{active:b.active,updated:Date.now()});
+   return send(res,200,{ok:true,active:b.active});
+  }
+  if(action==='results'&&method==='GET'&&!submissionId){
+   if(!existing)return send(res,200,{results:[],total:0});
+   const results=await db('sc_exam_submissions','select=id,student_name,class_name,submitted_at,auto_score,manual_score,max_score,status,elapsed_seconds&publication_id='+eq(existing.id)+'&status=neq.in_progress&order=submitted_at.desc&limit=300');
+   return send(res,200,{results,total:results.length});
+  }
+  if(action==='results'&&method==='GET'&&submissionId&&!gradeAction){
+   if(!existing)throw new ApiError(404,'لینک آزمون پیدا نشد.');
+   const found=await db('sc_exam_submissions','select=*&id='+eq(submissionId)+'&publication_id='+eq(existing.id)+'&limit=1'),row=found[0];
+   if(!row||row.status==='in_progress')throw new ApiError(404,'پاسخ ثبت‌شده پیدا نشد.');
+   const exam=validateExam(examRecord.body),answers=row.answers||{},manualScores=row.manual_scores||{};
+   const questions=exam.questions.map((q,index)=>({index,type:q.type,prompt:q.prompt,answer:q.type==='choice'?answers[String(index)]?.choiceId??null:answers[String(index)]||'',correctIndex:q.type==='choice'?q.correctIndex:null,expectedAnswer:q.type==='short'?q.answer:null,manualScore:Object.hasOwn(manualScores,String(index))?manualScores[String(index)]:null,explanation:q.explanation||''}));
+   return send(res,200,{submission:{id:row.id,studentName:row.student_name,className:row.class_name,submittedAt:row.submitted_at,elapsedSeconds:row.elapsed_seconds,autoScore:row.auto_score,manualScore:row.manual_score,maxScore:row.max_score,status:row.status,questions}});
+  }
+  if(action==='results'&&method==='POST'&&submissionId&&gradeAction==='grade'){
+   if(!existing)throw new ApiError(404,'لینک آزمون پیدا نشد.');
+   const found=await db('sc_exam_submissions','select=*&id='+eq(submissionId)+'&publication_id='+eq(existing.id)+'&limit=1'),row=found[0];
+   if(!row||row.status==='in_progress')throw new ApiError(404,'پاسخ ثبت‌شده پیدا نشد.');
+   const exam=validateExam(examRecord.body),b=await input(req,12000);
+   if(!object(b.manualScores))throw new ApiError(400,'نمره‌های تشریحی معتبر نیستند.');
+   const indexes=exam.questions.map((q,i)=>q.type==='short'?i:-1).filter(i=>i>=0),scores={};
+   for(const index of indexes){const score=b.manualScores[String(index)];if(typeof score!=='number'||!Number.isFinite(score)||score<0||score>1)throw new ApiError(400,'نمرهٔ هر پاسخ کوتاه باید بین صفر تا یک باشد.');scores[String(index)]=score;}
+   const manualScore=Object.values(scores).reduce((sum,value)=>sum+value,0);
+   await db('sc_exam_submissions','id='+eq(row.id)+'&publication_id='+eq(existing.id),'PATCH',{manual_scores:scores,manual_score:manualScore,status:'graded'});
+   return send(res,200,{ok:true,manualScore,autoScore:row.auto_score,maxScore:row.max_score,percent:Math.round((Number(row.auto_score)+manualScore)/Math.max(1,Number(row.max_score))*100)});
+  }
+  throw new ApiError(404,'مسیر نتیجهٔ آزمون پیدا نشد.');
+ }
+ if(path==='/teacher-exams'&&method==='GET'){
+  const rows=await db('sc_teacher_exams','select=id,title,subject,grade,count,revision,created,updated&owner='+eq(u.id)+'&order=updated.desc&limit=100');
+  return send(res,200,{user:u,subjects:SUBJECTS,total:rows.length,exams:rows});
+ }
+ const idMatch=path.match(/^\/teacher-exams\/([0-9a-f-]{36})$/);
+ const record=idMatch?(await db('sc_teacher_exams','select=*&id='+eq(idMatch[1])+'&owner='+eq(u.id)+'&limit=1'))[0]:null;
+ if(idMatch){
+  if(!record)throw new ApiError(404,'آزمون پیدا نشد.');
+  if(method==='GET')return send(res,200,{id:record.id,revision:record.revision,exam:record.body,created:record.created,updated:record.updated});
+  if(method==='DELETE'){await db('sc_teacher_exams','id='+eq(record.id)+'&owner='+eq(u.id),'DELETE');return send(res,200,{ok:true});}
+ }
+ if((!idMatch&&path==='/teacher-exams'&&method==='POST')||(idMatch&&method==='PUT')){
+  const b=await input(req,110000),exam=validateExam(b.exam),now=Date.now();
+  if(idMatch){
+   if(b.revision!==record.revision)throw new ApiError(409,'نسخه آزمون تغییر کرده است.');
+   const updated=await db('sc_teacher_exams','id='+eq(record.id)+'&owner='+eq(u.id)+'&revision='+eq(b.revision),'PATCH',{title:exam.title,subject:exam.subject,grade:exam.grade,count:exam.count,body:exam,revision:b.revision+1,updated:now});
+   if(!updated.length)throw new ApiError(409,'نسخه آزمون تغییر کرده است.');
+   return send(res,200,{id:record.id,revision:b.revision+1});
+  }
+  const id=randomUUID();await db('sc_teacher_exams','','POST',{id,owner:u.id,title:exam.title,subject:exam.subject,grade:exam.grade,count:exam.count,body:exam,created:now,updated:now,revision:1});
+  return send(res,201,{id,revision:1});
  }
  throw new ApiError(404,'آدرس آزمون‌ساز معتبر نیست.');
 }
