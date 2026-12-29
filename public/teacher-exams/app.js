@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id),fa=n=>Number(n).toLocaleString('fa-IR');
 const form=$('config'),grades=['اول','دوم','سوم','چهارم','پنجم','ششم','هفتم','هشتم','نهم'];
 const cognitiveLabels={remember:'یادآوری',understand:'درک و فهم',apply:'کاربرد',analyze:'تحلیل',evaluate:'ارزشیابی',create:'تفکر خلاق'};
 const typeLabels={choice:'چهارگزینه‌ای',short:'پاسخ تشریحی',boolean:'درست / نادرست',fill:'جای خالی'};
-let user=null,draft=null,savedId=null,revision=0,dirty=false,editing=false,showAnswers=false,busy=false,pending=false,controller=null,exams=[],publication=null,bankQuestions=[];
+let user=null,draft=null,savedId=null,revision=0,dirty=false,editing=false,showAnswers=false,busy=false,pending=false,controller=null,exams=[],publication=null,bankQuestions=[],resultsRefreshTimer=null;
 const bankSelected=new Set();
 const elem=(tag,options={})=>{const node=document.createElement(tag);for(const [key,value]of Object.entries(options))if(key==='text')node.textContent=value;else if(key==='class')node.className=value;else node[key]=value;return node;};
 function notify(text,error=false){$('message').textContent=text;$('message').classList.toggle('error',error);$('message').hidden=!text;}
@@ -89,7 +89,7 @@ form.addEventListener('submit',async event=>{
 });
 $('cancel').onclick=()=>controller?.abort();
 $('edit').onclick=()=>{editing=!editing;render();};
-$('new-exam').onclick=()=>{if(!mayReplace())return;draft=null;savedId=null;revision=0;publication=null;dirty=false;editing=false;showAnswers=false;notify('');renderPublication();render();form.elements.namedItem('topic').focus();};
+$('new-exam').onclick=()=>{if(!mayReplace())return;if(resultsRefreshTimer){clearInterval(resultsRefreshTimer);resultsRefreshTimer=null;}draft=null;savedId=null;revision=0;publication=null;dirty=false;editing=false;showAnswers=false;notify('');renderPublication();render();form.elements.namedItem('topic').focus();};
 form.elements.namedItem('reference').addEventListener('input',event=>$('source-count').textContent=fa(event.target.value.length)+' / ۶۰۰۰');
 
 function loadBrowserScript(url,globalName){
@@ -257,22 +257,61 @@ $('disable-publication').onclick=async()=>{
  }catch(error){notify(error.message,true);}
  finally{pending=false;updateControls();}
 };
-function renderResults(items){
+function renderResults(items,active=[],analysis=[]){
  const box=$('exam-results');box.replaceChildren();box.hidden=false;
  const heading=elem('div',{class:'results-heading'});
  heading.append(elem('b',{text:'پاسخ‌های ثبت‌شده'}),elem('span',{text:fa(items.length)+' پاسخ'}));
+ const refreshButton=elem('button',{class:'button small',type:'button',text:'به‌روزرسانی وضعیت'});
+ refreshButton.onclick=()=>void loadResults().catch(error=>notify(error.message,true));
  const exportButton=elem('button',{class:'button small',type:'button',text:'دریافت گزارش CSV'});
  exportButton.disabled=!items.length;exportButton.onclick=()=>downloadResultsCsv(items);
- heading.append(exportButton);box.append(heading);
+ heading.append(refreshButton,exportButton);box.append(heading);
  const graded=items.filter(item=>item.status==='graded');
  const pendingReview=items.filter(item=>item.status==='needs_review').length;
  const totalFocusEvents=items.reduce((sum,item)=>sum+Number(item.integrity_events||0),0);
  const average=graded.length?graded.reduce((sum,item)=>sum+(Number(item.auto_score||0)+Number(item.manual_score||0))/Math.max(1,Number(item.max_score||0))*100,0)/graded.length:null;
  const metrics=elem('div',{class:'result-metrics'});
- for(const [label,value] of [['شرکت‌کنندگان',fa(items.length)],['نیازمند تصحیح',fa(pendingReview)],['رخدادهای تمرکز',fa(totalFocusEvents)],['میانگین نمرهٔ نهایی',average===null?'—':fa(Math.round(average))+'٪']]){
+ for(const [label,value] of [['شرکت‌کنندگان ثبت‌نهایی',fa(items.length)],['نیازمند تصحیح',fa(pendingReview)],['رخدادهای تمرکز',fa(totalFocusEvents)],['میانگین نمرهٔ نهایی',average===null?'—':fa(Math.round(average))+'٪']]){
   const card=elem('div',{class:'result-metric'});card.append(elem('small',{text:label}),elem('strong',{text:value}));metrics.append(card);
  }
  box.append(metrics);
+ const live=elem('section',{class:'live-roster'});
+ const liveHeading=elem('div',{class:'results-heading'});
+ liveHeading.append(elem('b',{text:'جلسه‌های شروع‌شده و هنوز ثبت‌نشده'}),elem('span',{text:fa(active.length)+' نفر'}));
+ live.append(liveHeading);
+ live.append(elem('p',{class:'muted monitoring-disclaimer',text:'آخرین فعالیت با ذخیره پاسخ، رخداد تمرکز یا ضربان اتصال به‌روزرسانی می‌شود. رخدادهای تمرکز صرفاً برای بررسی معلم‌اند و به‌تنهایی اثبات تقلب نیستند.'}));
+ if(!active.length)live.append(elem('p',{class:'muted',text:'در حال حاضر جلسهٔ ثبت‌نشده‌ای وجود ندارد.'}));
+ active.forEach(item=>{
+  const row=elem('article',{class:'live-student-row'});
+  const info=elem('div',{class:'online-result-info'});
+  info.append(elem('b',{text:item.student_name}),elem('small',{text:(item.class_name||'بدون نام کلاس')+' · شروع: '+new Date(item.started_at).toLocaleTimeString('fa-IR')}));
+  const lastAt=Number(item.last_activity||item.started_at);
+  const age=Math.max(0,Math.floor((Date.now()-lastAt)/1000));
+  const activity=item.integrity_events||0;
+  const meta=elem('div',{class:'live-student-meta'});
+  meta.append(elem('span',{class:'live-event-count',text:'آخرین فعالیت: '+(age<60?fa(age)+' ثانیه پیش':fa(Math.floor(age/60))+' دقیقه پیش')}));
+  meta.append(elem('small',{class:'muted',text:fa(activity)+' رخداد تمرکز ثبت‌شده'}));
+  row.append(info,meta);live.append(row);
+ });
+ box.append(live);
+ if(analysis.length){
+  const section=elem('section',{class:'question-analysis'});
+  const title=elem('div',{class:'results-heading'});
+  title.append(elem('b',{text:'تحلیل عملکرد سؤال‌ها'}),elem('span',{text:'از پاسخ‌های ثبت‌نهایی‌شده'}));section.append(title);
+  analysis.forEach(item=>{
+   const row=elem('article',{class:'analysis-row'});
+   row.append(elem('b',{text:'سؤال '+fa(item.index+1)+': '+item.prompt}));
+   const summary=item.accuracy===null?'پاسخ تشریحی · نیازمند بررسی معلم':
+    fa(item.answered||0)+' پاسخ داده‌شده از '+fa(item.submitted||0)+' · '+fa(item.correct||0)+' پاسخ صحیح · دقت '+fa(item.accuracy)+'٪';
+   row.append(elem('small',{class:'muted',text:summary}));
+   if(item.accuracy!==null){
+    const track=elem('div',{class:'analysis-track'}),bar=elem('span');
+    bar.style.width=Math.max(0,Math.min(100,item.accuracy))+'%';track.append(bar);row.append(track);
+   }
+   section.append(row);
+  });
+  box.append(section);
+ }
  if(!items.length){box.append(elem('p',{class:'muted',text:'هنوز دانش‌آموزی پاسخ‌هایش را ثبت نکرده است.'}));return;}
  items.forEach(item=>{
   const row=elem('article',{class:'online-result-row'});
@@ -302,7 +341,7 @@ function downloadResultsCsv(items){
 async function loadResults(){
  if(!savedId)return;
  const data=await api('/'+savedId+'/results');
- renderResults(data.results||[]);
+ renderResults(data.results||[],data.active||[],data.analysis||[]);
  $('result-detail').hidden=true;
 }
 async function openSubmission(id){
@@ -318,7 +357,7 @@ async function openSubmission(id){
   const eventCounts=integrityEvents.reduce((counts,event)=>{counts[event.event_type]=(counts[event.event_type]||0)+1;return counts;},{});
   const integrityCard=elem('section',{class:'integrity-report'});
   integrityCard.append(elem('b',{text:'گزارش تمرکز آزمون'}));
-  integrityCard.append(elem('p',{text:!publication?.integrityMonitoring?'گزارش تمرکز برای این آزمون فعال نبوده است.':integrityEvents.length?('مجموع '+fa(integrityEvents.length)+' رخداد ثبت شده است؛ این گزارش به‌تنهایی اثبات تقلب نیست.'):'گزارش فعال بوده و هیچ رخدادی ثبت نشده است.'}));
+  integrityCard.append(elem('p',{text:integrityEvents.length?('مجموع '+fa(integrityEvents.length)+' رخداد ثبت شده است؛ این گزارش به‌تنهایی اثبات تقلب نیست.'):'هیچ رخداد تمرکزی ثبت نشده است.'}));
   if(integrityEvents.length){
    integrityCard.append(elem('small',{text:'پنهان‌شدن تب: '+fa(eventCounts.tab_hidden||0)+' · خارج‌شدن پنجره از حالت فعال: '+fa(eventCounts.window_blur||0)}));
    const eventList=elem('ul',{class:'integrity-event-list'});
@@ -386,7 +425,15 @@ async function openSubmission(id){
 $('results-open').onclick=async()=>{
  if(!savedId||!publication||pending)return;
  pending=true;updateControls();
- try{await loadResults();}catch(error){notify(error.message,true);}
+ try{
+  await loadResults();
+  if(resultsRefreshTimer)clearInterval(resultsRefreshTimer);
+  resultsRefreshTimer=setInterval(()=>{
+   if(!pending&&savedId&&publication&&!$('exam-results').hidden&&$('result-detail').hidden){
+    void loadResults().catch(error=>notify(error.message,true));
+   }
+  },15000);
+ }catch(error){notify(error.message,true);}
  finally{pending=false;updateControls();}
 };
 

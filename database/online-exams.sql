@@ -64,3 +64,7 @@ grant all on public.sc_exam_publications, public.sc_exam_submissions, public.sc_
 
 -- Upgrade existing installations so fractional total marks are preserved.
 alter table public.sc_exam_submissions alter column max_score type numeric using max_score::numeric;
+
+-- Track the last accepted heartbeat, saved answer, focus event or submission for the teacher's live roster.
+alter table public.sc_exam_submissions add column if not exists last_activity bigint not null default 0;
+update public.sc_exam_submissions set last_activity=coalesce(submitted_at,started_at) where last_activity=0;

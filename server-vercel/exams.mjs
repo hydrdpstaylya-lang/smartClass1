@@ -77,7 +77,7 @@ function limit(req,key,max=15){
  attempts.set(id,item);if(attempts.size>2000)for(const[k,v]of attempts)if(v.until<now)attempts.delete(k);
 }
 async function publicRoute(req,res,path){
- const m=path.match(/^\/exams\/([A-Z0-9]{8})(?:\/(start|submit|attempt|integrity))?$/);
+ const m=path.match(/^\/exams\/([A-Z0-9]{8})(?:\/(start|submit|attempt|integrity|heartbeat))?$/);
  if(!m)return false;
  const [,rawCode,action]=m,code=rawCode.toUpperCase();
  const found=await db('sc_exam_publications','select=*&code='+eq(code)+'&limit=1');
@@ -101,7 +101,7 @@ async function publicRoute(req,res,path){
   const now=Date.now();let deadline=publication.duration_minutes?now+Number(publication.duration_minutes)*60000:null;
   if(publication.end_at&&(!deadline||publication.end_at<deadline))deadline=publication.end_at;
   const raw=randomToken(32),id=randomUUID(),presentation=presentationFor(exam,publication);
-  await db('sc_exam_submissions','', 'POST',{id,publication_id:publication.id,access_hash:hash(raw),student_name:studentName,class_name:className,started_at:now,deadline_at:deadline,presentation,answers:{},manual_scores:{},auto_score:0,manual_score:0,max_score:exam.questions.reduce((sum,q)=>sum+Number(q.points??1),0),status:'in_progress',elapsed_seconds:0});
+  await db('sc_exam_submissions','', 'POST',{id,publication_id:publication.id,access_hash:hash(raw),student_name:studentName,class_name:className,started_at:now,deadline_at:deadline,presentation,answers:{},manual_scores:{},auto_score:0,manual_score:0,max_score:exam.questions.reduce((sum,q)=>sum+Number(q.points??1),0),status:'in_progress',elapsed_seconds:0,last_activity:now});
   return send(res,201,{attemptToken:raw,startedAt:now,deadlineAt:deadline,exam:{...metadata,questions:presentation}});
  }
  if(action==='attempt'&&req.method==='GET'){
@@ -115,7 +115,7 @@ async function publicRoute(req,res,path){
   limit(req,'autosave',60);
   const b=await input(req,30000);if(!object(b.answers))fail(400,'ساختار پاسخ‌ها معتبر نیست.');
   const scored=scoreFor(exam,b.answers);
-  const updated=await db('sc_exam_submissions','id='+eq(attempt.id)+'&submitted_at=is.null','PATCH',{answers:scored.cleanAnswers});
+  const updated=await db('sc_exam_submissions','id='+eq(attempt.id)+'&submitted_at=is.null','PATCH',{answers:scored.cleanAnswers,last_activity:now});
   if(!updated.length)fail(409,'این آزمون قبلاً ثبت نهایی شده است.');
   return send(res,200,{ok:true,savedAt:now});
  }
@@ -131,8 +131,18 @@ async function publicRoute(req,res,path){
   const recent=new Set(existingEvents.filter(event=>Number(event.occurred_at)>now-4000).map(event=>event.event_type));
   const rows=[];
   for(const type of events){if(recent.has(type))continue;recent.add(type);rows.push({id:randomUUID(),publication_id:publication.id,submission_id:attempt.id,event_type:type,occurred_at:now});}
+  await db('sc_exam_submissions','id='+eq(attempt.id)+'&submitted_at=is.null','PATCH',{last_activity:now});
   if(rows.length)await db('sc_exam_integrity_events','','POST',rows);
   return send(res,202,{ok:true,accepted:rows.length,recordedAt:now});
+ }
+ if(action==='heartbeat'&&req.method==='POST'){
+  if(!attempt)fail(401,'جلسهٔ آزمون معتبر نیست.');
+  if(attempt.submitted_at)fail(409,'آزمون ثبت نهایی شده است.');
+  const now=Date.now();if(attempt.deadline_at&&now>attempt.deadline_at+60000)fail(410,'مهلت آزمون پایان یافته است.');
+  limit(req,'heartbeat',10);
+  const updated=await db('sc_exam_submissions','id='+eq(attempt.id)+'&submitted_at=is.null','PATCH',{last_activity:now});
+  if(!updated.length)fail(409,'جلسهٔ آزمون بسته شده است.');
+  return send(res,200,{ok:true,lastActivity:now});
  }
  if(action==='submit'&&req.method==='POST'){
   limit(req,'submit',18);if(!attempt)fail(401,'جلسهٔ آزمون معتبر نیست؛ آزمون را دوباره آغاز کن.');
@@ -140,7 +150,7 @@ async function publicRoute(req,res,path){
   const now=Date.now();if(attempt.deadline_at&&now>attempt.deadline_at+60000)fail(410,'مهلت ثبت پاسخ پایان یافته است؛ با آموزگار هماهنگ کن.');
   const b=await input(req,30000);if(!object(b.answers))fail(400,'ساختار پاسخ‌ها معتبر نیست.');
   const scored=scoreFor(exam,b.answers),elapsed=Math.max(0,Math.min(86400,Math.floor((now-Number(attempt.started_at))/1000))),nextStatus=scored.shortCount?'needs_review':'graded';
-  const updated=await db('sc_exam_submissions','id='+eq(attempt.id)+'&submitted_at=is.null','PATCH',{submitted_at:now,answers:scored.cleanAnswers,auto_score:scored.autoScore,manual_score:0,manual_scores:{},status:nextStatus,elapsed_seconds:elapsed});
+  const updated=await db('sc_exam_submissions','id='+eq(attempt.id)+'&submitted_at=is.null','PATCH',{submitted_at:now,answers:scored.cleanAnswers,auto_score:scored.autoScore,manual_score:0,manual_scores:{},status:nextStatus,elapsed_seconds:elapsed,last_activity:now});
   if(!updated.length){const latest=await db('sc_exam_submissions','id='+eq(attempt.id)+'&limit=1');return send(res,200,{ok:true,submitted:true,result:studentResult(latest[0],publication)});}
   const row=updated[0];return send(res,200,{ok:true,submitted:true,result:studentResult(row,publication)});
  }
@@ -204,12 +214,30 @@ export async function exams(req,res,path){
    return send(res,200,{ok:true,active:b.active});
   }
   if(action==='results'&&method==='GET'&&!submissionId){
-   if(!existing)return send(res,200,{results:[],total:0});
-   const results=await db('sc_exam_submissions','select=id,student_name,class_name,submitted_at,auto_score,manual_score,max_score,status,elapsed_seconds&publication_id='+eq(existing.id)+'&status=neq.in_progress&order=submitted_at.desc&limit=300');
-   const events=await db('sc_exam_integrity_events','select=submission_id&publication_id='+eq(existing.id)+'&limit=10000');
+   if(!existing)return send(res,200,{results:[],total:0,active:[],analysis:[]});
+   const [results,activeRows,events,answerRows]=await Promise.all([
+    db('sc_exam_submissions','select=id,student_name,class_name,submitted_at,auto_score,manual_score,max_score,status,elapsed_seconds,last_activity&publication_id='+eq(existing.id)+'&status=neq.in_progress&order=submitted_at.desc&limit=300'),
+    db('sc_exam_submissions','select=id,student_name,class_name,started_at,last_activity,status&publication_id='+eq(existing.id)+'&status=eq.in_progress&order=last_activity.desc&limit=300'),
+    db('sc_exam_integrity_events','select=submission_id&publication_id='+eq(existing.id)+'&limit=10000'),
+    db('sc_exam_submissions','select=answers&publication_id='+eq(existing.id)+'&status=neq.in_progress&limit=300')
+   ]);
    const counts=new Map();for(const event of events)counts.set(event.submission_id,(counts.get(event.submission_id)||0)+1);
    const enriched=results.map(row=>({...row,integrity_events:counts.get(row.id)||0}));
-   return send(res,200,{results:enriched,total:enriched.length});
+   const active=activeRows.map(row=>({...row,integrity_events:counts.get(row.id)||0}));
+   const exam=validateExam(existing.exam_body||examRecord.body);
+   const analysis=answerRows.length?exam.questions.map((q,index)=>{
+    let answered=0,correct=0;
+    for(const row of answerRows){
+     const a=row.answers?.[String(index)];
+     const has=q.type==='choice'?object(a)&&Number.isInteger(a.choiceId):q.type==='boolean'?typeof a==='boolean':typeof a==='string'&&a.trim().length>0;
+     if(has)answered++;
+     if(q.type==='choice'&&a?.choiceId===q.correctIndex)correct++;
+     if(q.type==='boolean'&&a===q.correctValue)correct++;
+     if(q.type==='fill'&&has&&normalizeFillAnswer(a)===normalizeFillAnswer(q.answer))correct++;
+    }
+    return {index,prompt:q.prompt,type:q.type,skill:q.skill||'',submitted:answerRows.length,answered,correct,accuracy:q.type==='short'?null:Math.round(correct/Math.max(1,answerRows.length)*100)};
+   }) : [];
+   return send(res,200,{results:enriched,total:enriched.length,active,analysis});
   }
   if(action==='results'&&method==='GET'&&submissionId&&!gradeAction){
    if(!existing)throw new ApiError(404,'لینک آزمون پیدا نشد.');
