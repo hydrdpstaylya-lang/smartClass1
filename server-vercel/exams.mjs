@@ -189,6 +189,27 @@ async function publicRoute(req,res,path){
 export async function exams(req,res,path){
  if(path.startsWith('/exams/'))return await publicRoute(req,res,path);
  const u=await requireUser(req,['teacher','admin']),method=req.method;
+ const recordingPlay=path.match(/^\\/exam-recordings\\/([0-9a-f-]{36})\\/play-url$/);
+ if(recordingPlay&&method==='GET'){
+  const id=recordingPlay[1];
+  const rows=await db('sc_exam_recordings','select=id,publication_id,storage_path,status&id='+eq(id)+'&limit=1');
+  const row=rows[0];if(!row||row.status!=='ready')throw new ApiError(404,'ویدئوی ثبت‌شده پیدا نشد.');
+  const pubs=await db('sc_exam_publications','select=owner&id='+eq(row.publication_id)+'&limit=1');
+  if(!pubs[0]||(u.role!=='admin'&&Number(pubs[0].owner)!==Number(u.id)))throw new ApiError(404,'ویدئو پیدا نشد.');
+  const url=await createRecordingDownloadUrl(row.storage_path,600);
+  return send(res,200,{url,expiresIn:600});
+ }
+ const recordingDelete=path.match(/^\\/exam-recordings\\/([0-9a-f-]{36})$/);
+ if(recordingDelete&&method==='DELETE'){
+  const id=recordingDelete[1];
+  const rows=await db('sc_exam_recordings','select=id,publication_id,storage_path&id='+eq(id)+'&limit=1');
+  const row=rows[0];if(!row)throw new ApiError(404,'ویدئو پیدا نشد.');
+  const pubs=await db('sc_exam_publications','select=owner&id='+eq(row.publication_id)+'&limit=1');
+  if(!pubs[0]||(u.role!=='admin'&&Number(pubs[0].owner)!==Number(u.id)))throw new ApiError(404,'ویدئو پیدا نشد.');
+  await deleteRecordingObject(row.storage_path);
+  await db('sc_exam_recordings','id='+eq(id),'DELETE');
+  return send(res,200,{ok:true});
+ }
  if(path==='/exam-recordings'&&method==='GET'){
   const publications=u.role==='admin'
    ? await db('sc_exam_publications','select=id,exam_id,code&order=updated.desc&limit=1000')
@@ -197,7 +218,7 @@ export async function exams(req,res,path){
   if(!publicationIds.length)return send(res,200,{recordings:[],total:0});
   const inFilter=values=>'in.('+values.map(value=>String(value)).join(',')+')';
   const recordings=await db('sc_exam_recordings',
-   'select=id,publication_id,submission_id,mime_type,size_bytes,duration_seconds,status,created_at' +
+   'select=id,publication_id,submission_id,mime_type,size_bytes,duration_seconds,status,created_at,consent_at,consent_scope,is_demo' +
    '&publication_id='+inFilter(publicationIds)+'&status=neq.deleted&order=created_at.desc&limit=200');
   if(!recordings.length)return send(res,200,{recordings:[],total:0});
   const submissionIds=[...new Set(recordings.map(row=>row.submission_id))];
@@ -213,14 +234,16 @@ export async function exams(req,res,path){
    const publication=publicationById.get(row.publication_id);
    const submission=submissionById.get(row.submission_id);
    return {
-    id:row.id,examTitle:examById.get(publication?.exam_id)?.title||'آزمون بدون عنوان',
+    id:row.id,examTitle:examById.get(publication?.exam_id)?.title||'آزمون بدون عنوان',isDemo:!!row.is_demo,
     examCode:publication?.code||'',studentName:submission?.student_name||'دانش‌آموز',
     className:submission?.class_name||'',status:row.status,mimeType:row.mime_type,
     sizeBytes:Number(row.size_bytes||0),durationSeconds:row.duration_seconds==null?null:Number(row.duration_seconds),
     createdAt:Number(row.created_at||0)
    };
   });
-  return send(res,200,{recordings:safe,total:safe.length});
+  const demo={id:'demo-sample',examTitle:'نمونهٔ آزمایشی — ساختگی',examCode:'DEMO0000',studentName:'ویدئوی نمایشی (دانش‌آموز واقعی نیست)',className:'نمونهٔ سیستم',status:'ready',mimeType:'video/mp4',sizeBytes:10710,durationSeconds:8,createdAt:1798588800000,isDemo:true,demoUrl:'/demo-exam-recording.mp4'};
+  const recordings=[demo,...safe];
+  return send(res,200,{recordings,total:safe.length,demoCount:1});
  }
  if(path==='/teacher-exams/question-bank'&&method==='GET'){
   const rows=await db('sc_exam_question_bank','select=*&owner='+eq(u.id)+'&order=updated.desc&limit=1000');
