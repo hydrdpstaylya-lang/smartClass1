@@ -3,7 +3,7 @@ export const FAST_OLLAMA_MODEL='qwen3:1.7b'
 export const OLLAMA_FAST_MODE='fast-fa-final-v3'
 export const OLLAMA_STANDARD_MODE='standard-fa-final-v3'
 export const OPENROUTER_MODEL='nvidia/nemotron-3-ultra-550b-a55b:free'
-export const CLOUDFLARE_MODEL='@cf/qwen/qwen3-30b-a3b-fp8'
+export const CLOUDFLARE_MODEL='@cf/qwen/qwen3.8-27b'
 export const CLOUDFLARE_MODE='cloudflare-fa-v1'
 export const OPENROUTER_MODE='openrouter-fa-v1'
 export function ollamaRuntime(model){
