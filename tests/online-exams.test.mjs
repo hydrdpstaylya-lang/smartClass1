@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {accounts} from '../server/accounts.mjs';
+import {teacherExams} from '../server/teacher-exams.mjs';
+import {onlineExams} from '../server/online-exams.mjs';
+import {digest} from '../server/security.mjs';
+
+const examId='123e4567-e89b-42d3-a456-426614174000';
+const exam={
+ title:'آزمون آزمایشی',topic:'جمع و ضرب',subject:'ریاضی',grade:7,count:2,
+ kind:'mixed',difficulty:'medium',reference:'',
+ questions:[
+  {type:'choice',prompt:'حاصل ۳ ضربدر ۴ چند است؟',options:['۷','۱۲','۱۴','۱۶'],correctIndex:1,explanation:'سه گروه چهارتایی برابر دوازده است.'},
+  {type:'short',prompt:'عدد ۱۲ را به صورت جمع تکراری بنویس.',answer:'۴ + ۴ + ۴',explanation:'سه گروه چهارتایی.'}
+ ]
+};
+
+function setup(){
+ const db=new DatabaseSync(':memory:');
+ accounts(db,{});
+ teacherExams(db);
+ const id=db.prepare("INSERT INTO users(username,name,salt,password,role,active) VALUES(?,?,?,?,?,1)").run(
+  'teacher_test','آموزگار آزمایشی','salt','password-hash','teacher'
+ ).lastInsertRowid;
+ const token='test-session-token-that-is-long-enough';
+ db.prepare('INSERT INTO sessions(token,user,expires) VALUES(?,?,?)').run(digest(token),id,Date.now()+600000);
+ db.prepare('INSERT INTO teacher_exams(id,owner,title,subject,grade,count,body,revision,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)').run(
+  examId,id,exam.title,exam.subject,exam.grade,exam.count,JSON.stringify(exam),1,Date.now(),Date.now()
+ );
+ return {db,id,token,route:onlineExams(db)};
+}
+function invoke(route, path, method='GET', body, token=''){
+ const req={method,headers:{cookie:token?'sc_session='+token:'','x-exam-attempt':token},socket:{remoteAddress:'127.0.0.1'}};
+ const res={statusCode:200,writeHead(status){this.statusCode=status;},end(payload){this.payload=payload;}};
+ const readJSON=async()=>body;
+ const send=(response,status,data)=>{response.statusCode=status;response.data=data;};
+ return route(req,res,path,readJSON,send,{check(){}}).then(handled=>({handled,status:res.statusCode,data:res.data,payload:res.payload}));
+}
+test('teacher publishes an exam; student starts, submits, and receives safe results',async()=>{
+ const state=setup();
+ try{
+  const base='/api/teacher-exams/'+examId;
+  const published=await invoke(state.route,base+'/publish','POST',{durationMinutes:20,shuffleQuestions:true,shuffleOptions:true,showResults:true},state.token);
+  assert.equal(published.handled,true);
+  assert.match(published.data.publication.code,/^[A-Z0-9]{8}$/);
+  assert.equal(published.data.url,'/take-exam/?code='+published.data.publication.code);
+
+  const publicPath='/api/exams/'+published.data.publication.code;
+  const metadata=await invoke(state.route,publicPath);
+  assert.equal(metadata.status,200);
+  assert.equal(metadata.data.exam.count,2);
+  assert.equal('questions' in metadata.data.exam,false);
+
+  const started=await invoke(state.route,publicPath+'/start','POST',{studentName:'دانش‌آموز نمونه',className:'هفتم الف'});
+  assert.equal(started.status,201);
+  assert.ok(started.data.attemptToken);
+  assert.equal(started.data.exam.questions.length,2);
+  for(const question of started.data.exam.questions){
+   assert.equal('correctIndex' in question,false);
+   assert.equal('answer' in question,false);
+  }
+
+  const submitted=await invoke(state.route,publicPath+'/submit','POST',{
+   answers:{'0':{type:'choice',choiceId:1},'1':'۴ + ۴ + ۴'}
+  },started.data.attemptToken);
+  assert.equal(submitted.status,200);
+  assert.equal(submitted.data.result.needsReview,true);
+  assert.equal(submitted.data.result.autoScore,1);
+
+  const list=await invoke(state.route,base+'/results','GET',undefined,state.token);
+  assert.equal(list.status,200);
+  assert.equal(list.data.total,1);
+  const submissionId=list.data.results[0].id;
+
+  const details=await invoke(state.route,base+'/results/'+submissionId,'GET',undefined,state.token);
+  assert.equal(details.status,200);
+  assert.equal(details.data.submission.questions.length,2);
+
+  const graded=await invoke(state.route,base+'/results/'+submissionId+'/grade','POST',{manualScores:{'1':1}},state.token);
+  assert.equal(graded.status,200);
+  assert.equal(graded.data.percent,100);
+
+  const closed=await invoke(state.route,base+'/publication','PUT',{active:false},state.token);
+  assert.equal(closed.status,200);
+  const status=await invoke(state.route,publicPath);
+  assert.equal(status.data.exam.state,'closed');
+ }finally{
+  state.db.close();
+ }
+});
+test('students cannot publish or inspect teacher result endpoints',async()=>{
+ const state=setup();
+ try{
+  const result=await invoke(state.route,'/api/teacher-exams/'+examId+'/publish','POST',{durationMinutes:0});
+  assert.equal(result.status,401);
+ }finally{
+  state.db.close();
+ }
+});
