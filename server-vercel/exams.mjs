@@ -15,7 +15,7 @@ const publicPublication=p=>({code:p.code,durationMinutes:p.duration_minutes,shuf
 function presentationFor(exam,p){
  let order=exam.questions.map((_,i)=>i);if(p.shuffle_questions)order=shuffle(order);
  return order.map(index=>{
-  const q=exam.questions[index],item={id:index,type:q.type,prompt:q.prompt,skill:q.skill||'',cognitiveLevel:q.cognitiveLevel||'apply'};
+  const q=exam.questions[index],item={id:index,type:q.type,prompt:q.prompt,skill:q.skill||'',cognitiveLevel:q.cognitiveLevel||'apply',points:q.points??1};
   if(q.type==='choice'){let options=q.options.map((label,id)=>({id,label}));if(p.shuffle_options)options=shuffle(options);item.options=options;}
   return item;
  });
@@ -26,12 +26,12 @@ function scoreFor(exam,answers){
  exam.questions.forEach((q,i)=>{
   const raw=answers[String(i)];
   if(q.type==='choice'){
-   if(raw&&typeof raw==='object'&&Number.isInteger(raw.choiceId)&&raw.choiceId>=0&&raw.choiceId<4){cleanAnswers[String(i)]={type:'choice',choiceId:raw.choiceId};if(raw.choiceId===q.correctIndex)autoScore++;}
+   if(raw&&typeof raw==='object'&&Number.isInteger(raw.choiceId)&&raw.choiceId>=0&&raw.choiceId<4){cleanAnswers[String(i)]={type:'choice',choiceId:raw.choiceId};if(raw.choiceId===q.correctIndex)autoScore+=Number(q.points??1);}
    else cleanAnswers[String(i)]=null;
   }else if(q.type==='boolean'){
-   const value=typeof raw==='boolean'?raw:object(raw)&&typeof raw.value==='boolean'?raw.value:null;cleanAnswers[String(i)]=value;if(value!==null&&value===q.correctValue)autoScore++;
+   const value=typeof raw==='boolean'?raw:object(raw)&&typeof raw.value==='boolean'?raw.value:null;cleanAnswers[String(i)]=value;if(value!==null&&value===q.correctValue)autoScore+=Number(q.points??1);
   }else{
-   const value=typeof raw==='string'?raw.trim():'';if(value.length>2000)fail(400,'پاسخ بیش از اندازه طولانی است.');cleanAnswers[String(i)]=value;if(q.type==='fill'&&value&&normalizeFillAnswer(value)===normalizeFillAnswer(q.answer))autoScore++;if(q.type==='short')shortCount++;
+   const value=typeof raw==='string'?raw.trim():'';if(value.length>2000)fail(400,'پاسخ بیش از اندازه طولانی است.');cleanAnswers[String(i)]=value;if(q.type==='fill'&&value&&normalizeFillAnswer(value)===normalizeFillAnswer(q.answer))autoScore+=Number(q.points??1);if(q.type==='short')shortCount++;
   }
  });
  return{autoScore,shortCount,cleanAnswers};
@@ -99,7 +99,7 @@ async function publicRoute(req,res,path){
   const now=Date.now();let deadline=publication.duration_minutes?now+Number(publication.duration_minutes)*60000:null;
   if(publication.end_at&&(!deadline||publication.end_at<deadline))deadline=publication.end_at;
   const raw=randomToken(32),id=randomUUID(),presentation=presentationFor(exam,publication);
-  await db('sc_exam_submissions','', 'POST',{id,publication_id:publication.id,access_hash:hash(raw),student_name:studentName,class_name:className,started_at:now,deadline_at:deadline,presentation,answers:{},manual_scores:{},auto_score:0,manual_score:0,max_score:exam.questions.length,status:'in_progress',elapsed_seconds:0});
+  await db('sc_exam_submissions','', 'POST',{id,publication_id:publication.id,access_hash:hash(raw),student_name:studentName,class_name:className,started_at:now,deadline_at:deadline,presentation,answers:{},manual_scores:{},auto_score:0,manual_score:0,max_score:exam.questions.reduce((sum,q)=>sum+Number(q.points??1),0),status:'in_progress',elapsed_seconds:0});
   return send(res,201,{attemptToken:raw,startedAt:now,deadlineAt:deadline,exam:{...metadata,questions:presentation}});
  }
  if(action==='attempt'&&req.method==='GET'){
@@ -196,7 +196,7 @@ export async function exams(req,res,path){
    const found=await db('sc_exam_submissions','select=*&id='+eq(submissionId)+'&publication_id='+eq(existing.id)+'&limit=1'),row=found[0];
    if(!row||row.status==='in_progress')throw new ApiError(404,'پاسخ ثبت‌شده پیدا نشد.');
    const exam=validateExam(existing.exam_body||examRecord.body),answers=row.answers||{},manualScores=row.manual_scores||{};
-   const questions=exam.questions.map((q,index)=>({index,type:q.type,prompt:q.prompt,skill:q.skill||'',cognitiveLevel:q.cognitiveLevel||'apply',answer:q.type==='choice'?answers[String(index)]?.choiceId??null:answers[String(index)]??'',options:q.type==='choice'?q.options:null,correctIndex:q.type==='choice'?q.correctIndex:null,correctValue:q.type==='boolean'?q.correctValue:null,expectedAnswer:q.type==='short'||q.type==='fill'?q.answer:null,isCorrect:q.type==='choice'?answers[String(index)]?.choiceId===q.correctIndex:q.type==='boolean'?answers[String(index)]===q.correctValue:q.type==='fill'?!!answers[String(index)]&&normalizeFillAnswer(answers[String(index)])===normalizeFillAnswer(q.answer):null,manualScore:Object.hasOwn(manualScores,String(index))?manualScores[String(index)]:null,explanation:q.explanation||''}));
+   const questions=exam.questions.map((q,index)=>({index,type:q.type,prompt:q.prompt,skill:q.skill||'',cognitiveLevel:q.cognitiveLevel||'apply',answer:q.type==='choice'?answers[String(index)]?.choiceId??null:answers[String(index)]??'',options:q.type==='choice'?q.options:null,correctIndex:q.type==='choice'?q.correctIndex:null,correctValue:q.type==='boolean'?q.correctValue:null,expectedAnswer:q.type==='short'||q.type==='fill'?q.answer:null,points:Number(q.points??1),isCorrect:q.type==='choice'?answers[String(index)]?.choiceId===q.correctIndex:q.type==='boolean'?answers[String(index)]===q.correctValue:q.type==='fill'?!!answers[String(index)]&&normalizeFillAnswer(answers[String(index)])===normalizeFillAnswer(q.answer):null,manualScore:Object.hasOwn(manualScores,String(index))?manualScores[String(index)]:null,explanation:q.explanation||''}));
    return send(res,200,{submission:{id:row.id,studentName:row.student_name,className:row.class_name,submittedAt:row.submitted_at,elapsedSeconds:row.elapsed_seconds,autoScore:row.auto_score,manualScore:row.manual_score,maxScore:row.max_score,status:row.status,questions}});
   }
   if(action==='results'&&method==='POST'&&submissionId&&gradeAction==='grade'){
@@ -206,7 +206,7 @@ export async function exams(req,res,path){
    const exam=validateExam(existing.exam_body||examRecord.body),b=await input(req,12000);
    if(!object(b.manualScores))throw new ApiError(400,'نمره‌های تشریحی معتبر نیستند.');
    const indexes=exam.questions.map((q,i)=>q.type==='short'?i:-1).filter(i=>i>=0),scores={};
-   for(const index of indexes){const score=b.manualScores[String(index)];if(typeof score!=='number'||!Number.isFinite(score)||score<0||score>1)throw new ApiError(400,'نمرهٔ هر پاسخ کوتاه باید بین صفر تا یک باشد.');scores[String(index)]=score;}
+   for(const index of indexes){const score=b.manualScores[String(index)];if(typeof score!=='number'||!Number.isFinite(score)||score<0||score>Number(exam.questions[index].points??1)||Math.abs(score*4-Math.round(score*4))>1e-8)throw new ApiError(400,'نمره باید بین صفر و بارم سؤال و با گام ۰٫۲۵ باشد.');scores[String(index)]=score;}
    const manualScore=Object.values(scores).reduce((sum,value)=>sum+value,0);
    await db('sc_exam_submissions','id='+eq(row.id)+'&publication_id='+eq(existing.id),'PATCH',{manual_scores:scores,manual_score:manualScore,status:'graded'});
    return send(res,200,{ok:true,manualScore,autoScore:row.auto_score,maxScore:row.max_score,percent:Math.round((Number(row.auto_score)+manualScore)/Math.max(1,Number(row.max_score))*100)});
