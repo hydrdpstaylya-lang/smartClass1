@@ -5,6 +5,8 @@ import {accounts} from '../server/accounts.mjs';
 import {teacherExams} from '../server/teacher-exams.mjs';
 import {onlineExams} from '../server/online-exams.mjs';
 import {digest} from '../server/security.mjs';
+import {exams as vercelExams} from '../server-vercel/exams.mjs';
+import {createRecordingUploadUrl,createRecordingDownloadUrl,deleteRecordingObject} from '../server-vercel/db.mjs';
 
 const examId='123e4567-e89b-42d3-a456-426614174000';
 const exam={
@@ -431,5 +433,41 @@ test('exam recordings archive is restricted to educators and hides private stora
   );
  }finally{
   state.db.close();
+ }
+});
+
+
+test('Vercel exam API module loads and exports its route handler',()=>{
+ assert.equal(typeof vercelExams,'function');
+});
+
+test('private recording storage helpers use signed upload, signed download, and server-only delete',async()=>{
+ const originalUrl=process.env.SUPABASE_URL,originalKey=process.env.SUPABASE_SERVICE_ROLE_KEY,originalFetch=globalThis.fetch;
+ const requests=[];
+ process.env.SUPABASE_URL='https://unit-test-project.supabase.co';
+ process.env.SUPABASE_SERVICE_ROLE_KEY='sb_secret_unit_test_only';
+ globalThis.fetch=async(url,options={})=>{
+  requests.push({url:String(url),method:options.method,headers:options.headers,body:options.body});
+  if(String(url).includes('/object/upload/sign/'))return new Response(JSON.stringify({token:'signed-upload-token'}),{status:200,headers:{'Content-Type':'application/json'}});
+  if(String(url).includes('/object/sign/'))return new Response(JSON.stringify({signedURL:'/object/sign/exam-recordings/sessions/test.webm?token=short-lived'}),{status:200,headers:{'Content-Type':'application/json'}});
+  return new Response('{}',{status:200,headers:{'Content-Type':'application/json'}});
+ };
+ try{
+  const path='sessions/publication/attempt/demo.webm';
+  const uploadUrl=await createRecordingUploadUrl(path);
+  assert.equal(uploadUrl,'https://unit-test-project.supabase.co/storage/v1/object/upload/sign/exam-recordings/'+path+'?token=signed-upload-token');
+  const downloadUrl=await createRecordingDownloadUrl(path,600);
+  assert.equal(downloadUrl,'https://unit-test-project.supabase.co/storage/v1/object/sign/exam-recordings/sessions/test.webm?token=short-lived');
+  await deleteRecordingObject(path);
+  assert.equal(requests.length,3);
+  assert.equal(requests[0].method,'POST');
+  assert.equal(requests[1].method,'POST');
+  assert.equal(requests[2].method,'DELETE');
+  assert.ok(requests.every(item=>item.headers.apikey==='sb_secret_unit_test_only'));
+  assert.ok(requests.every(item=>!('Authorization' in item.headers)));
+ }finally{
+  globalThis.fetch=originalFetch;
+  if(originalUrl===undefined)delete process.env.SUPABASE_URL;else process.env.SUPABASE_URL=originalUrl;
+  if(originalKey===undefined)delete process.env.SUPABASE_SERVICE_ROLE_KEY;else process.env.SUPABASE_SERVICE_ROLE_KEY=originalKey;
  }
 });
