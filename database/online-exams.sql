@@ -10,7 +10,7 @@ create table if not exists public.sc_exam_publications(
   shuffle_questions boolean not null default false,
   shuffle_options boolean not null default false,
   show_results boolean not null default true,
-  integrity_monitoring boolean not null default false,
+  integrity_monitoring boolean not null default false, screen_recording_enabled boolean not null default false,
   start_at bigint,
   end_at bigint,
   exam_body jsonb,
@@ -68,3 +68,25 @@ alter table public.sc_exam_submissions alter column max_score type numeric using
 -- Track the last accepted heartbeat, saved answer, focus event or submission for the teacher's live roster.
 alter table public.sc_exam_submissions add column if not exists last_activity bigint not null default 0;
 update public.sc_exam_submissions set last_activity=coalesce(submitted_at,started_at) where last_activity=0;
+
+
+-- Private screen-recording metadata; real files live in Supabase Storage.
+create table if not exists public.sc_exam_recordings(
+ id uuid primary key,
+ publication_id uuid not null references public.sc_exam_publications(id) on delete cascade,
+ submission_id uuid not null unique references public.sc_exam_submissions(id) on delete cascade,
+ storage_path text not null unique,
+ mime_type text not null default 'video/webm',
+ size_bytes bigint not null default 0 check(size_bytes>=0),
+ duration_seconds integer check(duration_seconds is null or duration_seconds>=0),
+ status text not null default 'pending' check(status in ('pending','uploading','ready','failed','deleted')),
+ consent_at bigint not null,
+ consent_scope text not null default 'screen_and_system_audio',
+ created_at bigint not null,
+ uploaded_at bigint,
+ is_demo boolean not null default false
+);
+create index if not exists sc_exam_recordings_publication on public.sc_exam_recordings(publication_id,created_at desc);
+alter table public.sc_exam_recordings enable row level security;
+revoke all on public.sc_exam_recordings from public,anon,authenticated;
+grant all on public.sc_exam_recordings to service_role;
