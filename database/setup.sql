@@ -43,6 +43,7 @@ create table if not exists public.sc_exam_publications(
  duration_minutes integer not null default 0 check (duration_minutes between 0 and 180),
  shuffle_questions boolean not null default false, shuffle_options boolean not null default false,
  show_results boolean not null default true, start_at bigint, end_at bigint, exam_body jsonb,
+ integrity_monitoring boolean not null default false,
  active boolean not null default true, created bigint not null, updated bigint not null,
  check (start_at is null or end_at is null or end_at > start_at)
 );
@@ -57,12 +58,24 @@ create table if not exists public.sc_exam_submissions(
  elapsed_seconds integer not null default 0
 );
 create index if not exists sc_exam_submissions_publication on public.sc_exam_submissions(publication_id,submitted_at desc);
+
+alter table public.sc_exam_publications add column if not exists integrity_monitoring boolean not null default false;
+create table if not exists public.sc_exam_integrity_events(
+ id uuid primary key,
+ publication_id uuid not null references public.sc_exam_publications(id) on delete cascade,
+ submission_id uuid not null references public.sc_exam_submissions(id) on delete cascade,
+ event_type text not null check(event_type in ('tab_hidden','window_blur')),
+ occurred_at bigint not null
+);
+create index if not exists sc_exam_integrity_submission on public.sc_exam_integrity_events(submission_id,occurred_at);
+create index if not exists sc_exam_integrity_publication on public.sc_exam_integrity_events(publication_id,occurred_at);
 alter table public.sc_exam_publications add column if not exists exam_body jsonb;
 update public.sc_exam_publications p set exam_body=e.body from public.sc_teacher_exams e where e.id=p.exam_id and p.exam_body is null;
 alter table public.sc_exam_publications enable row level security;
 alter table public.sc_exam_submissions enable row level security;
-revoke all on public.sc_exam_publications,public.sc_exam_submissions from public,anon,authenticated;
-grant all on public.sc_exam_publications,public.sc_exam_submissions to service_role;
+alter table public.sc_exam_integrity_events enable row level security;
+revoke all on public.sc_exam_publications,public.sc_exam_submissions,public.sc_exam_integrity_events from public,anon,authenticated;
+grant all on public.sc_exam_publications,public.sc_exam_submissions,public.sc_exam_integrity_events to service_role;
 
 -- Teacher-owned reusable question bank (server-side service_role only).
 create table if not exists public.sc_exam_question_bank(
