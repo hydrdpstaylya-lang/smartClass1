@@ -112,7 +112,8 @@ function queueIntegrityEvent(type) {
   const now=Date.now(),last=state.lastIntegrityEventAt[type]||0;
   if(now-last<1500||!state.attemptToken||state.submitting)return;
   state.lastIntegrityEventAt[type]=now;
-  state.pendingIntegrityEvents.push(type);
+  const id=typeof crypto.randomUUID==='function'?crypto.randomUUID():'evt_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2);
+  state.pendingIntegrityEvents.push({id,type});
   state.pendingIntegrityEvents=state.pendingIntegrityEvents.slice(-20);
   saveLocalSession();
   void flushIntegrityEvents();
@@ -122,9 +123,9 @@ async function flushIntegrityEvents() {
   state.integritySending=true;
   try {
     while(state.pendingIntegrityEvents.length&&navigator.onLine&&!state.submitting) {
-      const type=state.pendingIntegrityEvents[0];
+      const event=state.pendingIntegrityEvents[0];
       try {
-        const result=await api('/api/exams/'+state.code+'/event',{method:'POST',token:state.attemptToken,body:{type},keepalive:true});
+        const result=await api('/api/exams/'+state.code+'/event',{method:'POST',token:state.attemptToken,body:{type:event.type,eventId:event.id},keepalive:true});
         state.integrityReport=result.integrity||state.integrityReport;
         state.pendingIntegrityEvents.shift();
         saveLocalSession();
@@ -142,7 +143,7 @@ function startIntegrityMonitoring() {
 }
 async function restoreAttempt() {
   const saved = loadLocalSession();
-  state.pendingIntegrityEvents = Array.isArray(saved?.pendingIntegrityEvents) ? saved.pendingIntegrityEvents.filter(type => ['tab_hidden','connection_lost','connection_restored'].includes(type)).slice(0,20) : [];
+  state.pendingIntegrityEvents = Array.isArray(saved?.pendingIntegrityEvents) ? saved.pendingIntegrityEvents.filter(event => event && ['tab_hidden','connection_lost','connection_restored'].includes(event.type) && typeof event.id === 'string').slice(0,20) : [];
   if (!saved || !saved.token) return;
   try {
     const result = await api('/api/exams/' + state.code + '/attempt', {token: saved.token});
