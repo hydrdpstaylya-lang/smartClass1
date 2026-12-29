@@ -122,3 +122,5 @@ input:focus,textarea:focus{border-color:#85a9d0;box-shadow:0 0 0 3px #dceaf9}
  .intro p{line-height:2}
 }
 .save-status{margin:8px 0 0;color:#6b8198;font-size:10px}.save-status.failed{color:#a45c4a}
+
+.question-skill{margin:-15px 0 18px;color:#7b8da0;font-size:10px;line-height:1.8}
