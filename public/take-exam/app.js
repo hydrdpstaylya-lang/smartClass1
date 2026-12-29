@@ -13,7 +13,8 @@ const state = {
   saveTimer: null,
   saving: false,
   saveQueued: false,
-  integrityLastSent: {}
+  integrityLastSent: {},
+  heartbeatTimer: null
 };
 const storageKey = code => 'smartclass.online-exam.' + code;
 
@@ -91,6 +92,21 @@ $('lookup-form').addEventListener('submit', async event => {
     setButtons(false);
   }
 });
+function sendExamHeartbeat() {
+  if (!state.attemptToken || state.submitting || !navigator.onLine || document.visibilityState !== 'visible') return;
+  void api('/api/exams/' + state.code + '/heartbeat', {
+    method: 'POST', token: state.attemptToken, body: {}, keepalive: true
+  }).catch(() => {});
+}
+function startExamHeartbeat() {
+  stopExamHeartbeat();
+  sendExamHeartbeat();
+  state.heartbeatTimer = setInterval(sendExamHeartbeat, 25000);
+}
+function stopExamHeartbeat() {
+  if (state.heartbeatTimer) clearInterval(state.heartbeatTimer);
+  state.heartbeatTimer = null;
+}
 function recordIntegrityEvent(type) {
   if (!state.attemptToken || !state.exam?.integrityMonitoring || state.submitting) return;
   const now = Date.now();
@@ -332,6 +348,7 @@ async function saveAnswersToServer() {
 }
 function showExam() {
   $('join-card').hidden = true;
+  startExamHeartbeat();
   $('exam-panel').hidden = false;
   $('result-panel').hidden = true;
   $('active-title').textContent = state.exam.title;
@@ -402,6 +419,7 @@ function startClock() {
 }
 function showResult(result, showResults) {
   clearInterval(state.timer);
+  stopExamHeartbeat();
   $('exam-panel').hidden = true;
   $('join-card').hidden = true;
   $('result-panel').hidden = false;
