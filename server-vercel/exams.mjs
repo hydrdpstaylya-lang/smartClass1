@@ -54,7 +54,7 @@ function bankQuestion(value){
  }
  return {type,prompt,answer:clean(value.answer,1,1000,'پاسخ نمونه'),explanation};
 }
-const bankKey=prompt=>prompt.normalize('NFKC').toLocaleLowerCase('fa').replace(/[\\s\\p{P}]/gu,'');
+const bankKey=prompt=>prompt.normalize('NFKC').toLocaleLowerCase('fa').replace(/[\s\p{P}]/gu,'');
 
 function limit(req,key,max=15){
  const ip=String(req.headers['x-forwarded-for']||'').split(',')[0].trim()||'unknown',now=Date.now(),id=key+':'+ip;
@@ -140,7 +140,7 @@ export async function exams(req,res,path){
   const all=await db('sc_exam_question_bank','select=id&owner='+eq(u.id)+'&limit=5000');
   return send(res,200,{ok:true,inserted:rows.length,duplicates,total:all.length});
  }
- const bankDelete=path.match(/^\\/teacher-exams\\/question-bank\\/([0-9a-f-]{36})$/);
+ const bankDelete=path.match(/^\/teacher-exams\/question-bank\/([0-9a-f-]{36})$/);
  if(bankDelete&&method==='DELETE'){
   const deleted=await db('sc_exam_question_bank','id='+eq(bankDelete[1])+'&owner='+eq(u.id),'DELETE');
   if(!deleted.length)throw new ApiError(404,'سؤال بانک پیدا نشد.');
