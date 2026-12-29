@@ -19,7 +19,7 @@ const exam={
 function setup(){
  const db=new DatabaseSync(':memory:');
  accounts(db,{});
- teacherExams(db);
+ const teacherRoute=teacherExams(db);
  const id=db.prepare("INSERT INTO users(username,name,salt,password,role,active) VALUES(?,?,?,?,?,1)").run(
   'teacher_test','آموزگار آزمایشی','salt','password-hash','teacher'
  ).lastInsertRowid;
@@ -33,7 +33,7 @@ function setup(){
  db.prepare('INSERT INTO teacher_exams(id,owner,title,subject,grade,count,body,revision,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)').run(
   examId,id,exam.title,exam.subject,exam.grade,exam.count,JSON.stringify(exam),1,Date.now(),Date.now()
  );
- return {db,id,token,studentId,studentToken,route:onlineExams(db)};
+ return {db,id,token,studentId,studentToken,teacherRoute,route:onlineExams(db)};
 }
 function invoke(route, path, method='GET', body, token=''){
  const req={method,headers:{cookie:token?'sc_session='+token:'','x-exam-attempt':token},socket:{remoteAddress:'127.0.0.1'}};
@@ -106,6 +106,23 @@ test('anonymous users and students cannot publish teacher exams',async()=>{
    () => invoke(state.route,path,'POST',{durationMinutes:0},state.studentToken),
    error=>error&&error.status===403
   );
+ }finally{
+  state.db.close();
+ }
+});
+
+test('editing a published exam closes its student link',async()=>{
+ const state=setup();
+ try{
+  const base='/api/teacher-exams/'+examId;
+  const published=await invoke(state.route,base+'/publish','POST',{durationMinutes:0},state.token);
+  assert.equal(published.status,200);
+  const updatedExam={...exam,title:'آزمون ویرایش‌شده'};
+  const updated=await invoke(state.teacherRoute,base,'PUT',{exam:updatedExam,revision:1},state.token);
+  assert.equal(updated.status,200);
+  const status=await invoke(state.route,'/api/exams/'+published.data.publication.code);
+  assert.equal(status.status,200);
+  assert.equal(status.data.exam.state,'closed');
  }finally{
   state.db.close();
  }
