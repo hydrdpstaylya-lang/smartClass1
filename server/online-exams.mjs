@@ -3,6 +3,14 @@ import {requireEducator} from './teacher-exams.mjs';
 import {digest, HttpError, text} from './security.mjs';
 
 const fail = (status, message) => { throw new HttpError(status, message); };
+const activityTypes = new Set(['visibility_hidden', 'offline', 'online', 'heartbeat']);
+const summarizeActivity = events => events.reduce((summary, event) => {
+  if (event.event_type === 'visibility_hidden') summary.visibilityHidden++;
+  if (event.event_type === 'offline') summary.offline++;
+  if (event.event_type === 'online') summary.online++;
+  summary.lastEventAt = Math.max(summary.lastEventAt || 0, Number(event.created) || 0) || null;
+  return summary;
+}, {visibilityHidden: 0, offline: 0, online: 0, lastEventAt: null});
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 const shuffle = items => {
   const out = [...items];
@@ -106,9 +114,20 @@ export function onlineExams(db) {
     "started_at INTEGER NOT NULL, deadline_at INTEGER, submitted_at INTEGER," +
     "presentation TEXT NOT NULL, answers TEXT NOT NULL DEFAULT '{}', manual_scores TEXT NOT NULL DEFAULT '{}'," +
     "auto_score REAL NOT NULL DEFAULT 0, manual_score REAL NOT NULL DEFAULT 0, max_score INTEGER NOT NULL," +
-    "status TEXT NOT NULL DEFAULT 'in_progress', elapsed_seconds INTEGER NOT NULL DEFAULT 0);" +
-    "CREATE INDEX IF NOT EXISTS exam_submissions_publication ON exam_submissions(publication_id, submitted_at);"
+    "status TEXT NOT NULL DEFAULT 'in_progress', elapsed_seconds INTEGER NOT NULL DEFAULT 0, last_activity INTEGER NOT NULL DEFAULT 0);" +
+    "CREATE INDEX IF NOT EXISTS exam_submissions_publication ON exam_submissions(publication_id, submitted_at);" +
+    "CREATE TABLE IF NOT EXISTS exam_events(" +
+    "id TEXT PRIMARY KEY, publication_id TEXT NOT NULL REFERENCES exam_publications(id) ON DELETE CASCADE," +
+    "submission_id TEXT NOT NULL REFERENCES exam_submissions(id) ON DELETE CASCADE," +
+    "event_type TEXT NOT NULL CHECK(event_type IN ('visibility_hidden','offline','online')), created INTEGER NOT NULL);" +
+    "CREATE INDEX IF NOT EXISTS exam_events_publication ON exam_events(publication_id, created DESC);" +
+    "CREATE INDEX IF NOT EXISTS exam_events_submission ON exam_events(submission_id, created DESC);"
   );
+  const submissionColumns = db.prepare('PRAGMA table_info(exam_submissions)').all();
+  if (!submissionColumns.some(column => column.name === 'last_activity')) {
+    db.exec('ALTER TABLE exam_submissions ADD COLUMN last_activity INTEGER NOT NULL DEFAULT 0');
+    db.exec('UPDATE exam_submissions SET last_activity=COALESCE(submitted_at,started_at) WHERE last_activity=0');
+  }
   const publicationColumns = db.prepare('PRAGMA table_info(exam_publications)').all();
   if (!publicationColumns.some(column => column.name === 'exam_body')) {
     db.exec('ALTER TABLE exam_publications ADD COLUMN exam_body TEXT');
@@ -243,7 +262,7 @@ export function onlineExams(db) {
       return done({error: 'مسیر نتیجهٔ آزمون پیدا نشد.'}, 404);
     }
 
-    const publicMatch = path.match(/^\/api\/exams\/([A-Z0-9]{8})(?:\/(start|submit|attempt))?$/);
+    const publicMatch = path.match(/^\/api\/exams\/([A-Z0-9]{8})(?:\/(start|submit|attempt|event))?$/);
     if (!publicMatch) return false;
     const [, rawCode, action] = publicMatch;
     const publicationRow = loadPublication(rawCode.toUpperCase());
