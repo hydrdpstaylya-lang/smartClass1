@@ -234,7 +234,7 @@ export async function exams(req,res,path){
    ? await db('sc_exam_publications','select=id,exam_id,code&order=updated.desc&limit=1000')
    : await db('sc_exam_publications','select=id,exam_id,code&owner='+eq(u.id)+'&order=updated.desc&limit=1000');
   const publicationIds=publications.map(row=>row.id);
-  if(!publicationIds.length)return send(res,200,{recordings:[{id:'demo-sample',examTitle:'نمونهٔ آزمایشی — ساختگی',examCode:'DEMO0000',studentName:'ویدئوی نمایشی (دانش‌آموز واقعی نیست)',className:'نمونهٔ سیستم',status:'ready',mimeType:'video/mp4',sizeBytes:10710,durationSeconds:8,createdAt:1798588800000,isDemo:true,demoUrl:'/demo-exam-recording.mp4'}],total:0,demoCount:1});
+  if(!publicationIds.length)return send(res,200,{recordings:[{id:'demo-sample',examTitle:'نمونهٔ آزمایشی — ساختگی',examCode:'DEMO0000',studentName:'ویدئوی نمایشی (دانش‌آموز واقعی نیست)',className:'نمونهٔ سیستم',status:'ready',mimeType:'video/demo',sizeBytes:0,durationSeconds:2,createdAt:Date.now(),isDemo:true}],total:0,demoCount:1});
   const inFilter=values=>'in.('+values.map(value=>String(value)).join(',')+')';
   const recordings=await db('sc_exam_recordings',
    'select=id,publication_id,submission_id,mime_type,size_bytes,duration_seconds,status,created_at,consent_at,consent_scope,is_demo' +
@@ -259,7 +259,7 @@ export async function exams(req,res,path){
     createdAt:Number(row.created_at||0),consentAt:Number(row.consent_at||0),consentScope:row.consent_scope,isDemo:!!row.is_demo
    };
   });
-  const demo={id:'demo-sample',examTitle:'نمونهٔ آزمایشی — ساختگی',examCode:'DEMO0000',studentName:'ویدئوی نمایشی (دانش‌آموز واقعی نیست)',className:'نمونهٔ سیستم',status:'ready',mimeType:'video/mp4',sizeBytes:10710,durationSeconds:8,createdAt:1798588800000,isDemo:true,demoUrl:'/demo-exam-recording.mp4'};
+  const demo={id:'demo-sample',examTitle:'نمونهٔ آزمایشی — ساختگی',examCode:'DEMO0000',studentName:'ویدئوی نمایشی (دانش‌آموز واقعی نیست)',className:'نمونهٔ سیستم',status:'ready',mimeType:'video/demo',sizeBytes:0,durationSeconds:2,createdAt:Date.now(),isDemo:true};
   const recordings=[demo,...safe];
   return send(res,200,{recordings,total:safe.length,demoCount:1});
  }
