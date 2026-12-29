@@ -1,0 +1,44 @@
+-- Online exams for SmartClass. Run in Supabase SQL Editor.
+-- Existing installations can run this migration independently of database/setup.sql.
+
+create table if not exists public.sc_exam_publications(
+  id uuid primary key,
+  exam_id uuid not null unique references public.sc_teacher_exams(id) on delete cascade,
+  owner bigint not null references public.sc_users(id) on delete cascade,
+  code text not null unique check (code ~ '^[A-Z0-9]{8}$'),
+  duration_minutes integer not null default 0 check (duration_minutes between 0 and 180),
+  shuffle_questions boolean not null default false,
+  shuffle_options boolean not null default false,
+  show_results boolean not null default true,
+  start_at bigint,
+  end_at bigint,
+  active boolean not null default true,
+  created bigint not null,
+  updated bigint not null,
+  check (start_at is null or end_at is null or end_at > start_at)
+);
+create index if not exists sc_exam_publications_owner on public.sc_exam_publications(owner, updated desc);
+
+create table if not exists public.sc_exam_submissions(
+  id uuid primary key,
+  publication_id uuid not null references public.sc_exam_publications(id) on delete cascade,
+  access_hash text not null unique,
+  student_name text not null check (length(student_name) between 2 and 80),
+  class_name text not null default '',
+  started_at bigint not null,
+  deadline_at bigint,
+  submitted_at bigint,
+  presentation jsonb not null,
+  answers jsonb not null default '{}'::jsonb,
+  manual_scores jsonb not null default '{}'::jsonb,
+  auto_score numeric not null default 0,
+  manual_score numeric not null default 0,
+  max_score integer not null,
+  status text not null default 'in_progress' check (status in ('in_progress','needs_review','graded')),
+  elapsed_seconds integer not null default 0
+);
+create index if not exists sc_exam_submissions_publication on public.sc_exam_submissions(publication_id, submitted_at desc);
+
+alter table public.sc_exam_publications enable row level security;
+alter table public.sc_exam_submissions enable row level security;
+revoke all on public.sc_exam_publications, public.sc_exam_submissions from anon, authenticated;
