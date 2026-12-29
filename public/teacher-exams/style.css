@@ -111,7 +111,7 @@ dialog::backdrop{background:#142b4866}
 .bank-actions .button{font-size:10px}
 @media(max-width:700px){.bank-filters{grid-template-columns:1fr 1fr}.bank-actions{display:grid;grid-template-columns:1fr}.bank-item{align-items:flex-start}}
 
-.result-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:12px 0 16px}
+.result-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:12px 0 16px}
 .result-metric{padding:12px 14px;border:1px solid #e4ebf3;border-radius:11px;background:#f8fafd}
 .result-metric small{display:block;color:#8092a7;font-size:9px}
 .result-metric strong{display:block;margin-top:3px;color:#294a69;font-size:18px}
