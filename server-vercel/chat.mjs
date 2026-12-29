@@ -264,7 +264,7 @@ async function dailyRequest(path,method='POST',body){
   }
   return data;
 }
-async function createDailyToken(call,u,isOwner){
+async function createDailyToken(call,u,isOwner,{allowAudio=false}={}){
   const exp=Math.floor(call.expires_at/1000);
   const result=await dailyRequest('/meeting-tokens','POST',{properties:{
     room_name:call.room_name,
@@ -276,7 +276,7 @@ async function createDailyToken(call,u,isOwner){
     start_audio_off:true,
     start_video_off:true,
     enable_recording:false,
-    ...(isOwner?{}:{permissions:{hasPresence:true,canSend:['video'],canReceive:{},canAdmin:false}})
+    ...(isOwner?{}:{permissions:{hasPresence:true,canSend:allowAudio?['audio','video']:['video'],canReceive:{},canAdmin:false}})
   }});
   if(!result.token)throw new ApiError(502,'سرویس تماس، کد ورود معتبر برنگرداند.');
   return{url:call.room_url,token:result.token,expires_at:call.expires_at,is_owner:!!isOwner};
@@ -517,7 +517,7 @@ async function voice(req,res,u){
     const group=(await db('sc_voice_breakouts','select=*&id='+eq(id)+'&chat_id='+eq(chatId)+'&parent_room_name='+eq(call.room_name)+'&ended_at=is.null&expires_at=gt.'+nowAt))[0];
     if(!group)throw new ApiError(404,'اتاق گروهی فعالی وجود ندارد.');
     if(!educator&&!(group.members||[]).some(x=>String(x)===String(u.id)))throw new ApiError(403,'این اتاق برای گروه دیگری است.');
-    const access=await createDailyToken({room_name:group.room_name,room_url:group.room_url,expires_at:group.expires_at},u,educator);
+    const access=await createDailyToken({room_name:group.room_name,room_url:group.room_url,expires_at:group.expires_at},u,educator,{allowAudio:true});
     return send(res,200,{ok:true,...access,label:group.label,room:group.room_name});
   }
   if(action==='breakouts-end'){
