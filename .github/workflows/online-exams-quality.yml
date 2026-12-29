@@ -1,0 +1,51 @@
+name: Online exams quality checks
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "server/online-exams.mjs"
+      - "server/teacher-exams.mjs"
+      - "server-vercel/exams.mjs"
+      - "public/teacher-exams/**"
+      - "public/take-exam/**"
+      - "tests/online-exams.test.mjs"
+      - "database/**"
+      - "package.json"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "server/online-exams.mjs"
+      - "server/teacher-exams.mjs"
+      - "server-vercel/exams.mjs"
+      - "public/teacher-exams/**"
+      - "public/take-exam/**"
+      - "tests/online-exams.test.mjs"
+      - "database/**"
+      - "package.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: online-exams-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Run test suite
+        run: npm test
+      - name: Build production website
+        run: npm run build
