@@ -14,7 +14,6 @@ type Recording={
  durationSeconds:number|null
  createdAt:number
  isDemo?:boolean
- demoUrl?:string
  consentScope?:string
  consentAt?:number
 }
@@ -63,8 +62,7 @@ export default function ExamRecordings(){
  const openVideo=async(item:Recording)=>{
   setError('')
   if(item.isDemo){
-   if(!item.demoUrl)return setError('ویدئوی نمونه در دسترس نیست.')
-   setPlaying({id:item.id,title:item.examTitle,url:item.demoUrl,demo:true})
+   setPlaying({id:item.id,title:item.examTitle,url:'',demo:true})
    return
   }
   setBusyId(item.id)
@@ -117,7 +115,13 @@ export default function ExamRecordings(){
   {error&&<div className="notice recordings-error" role="alert"><AlertCircle size={17}/><span>{error}</span></div>}
   {playing&&<section className="panel recordings-player">
    <header><div><b>{playing.title}</b><small>{playing.demo?'نمونهٔ ساختگی برای آزمایش پخش':'لینک پخش خصوصی و موقت'}</small></div><button type="button" className="icon-button" onClick={()=>setPlaying(null)} aria-label="بستن پخش"><X size={18}/></button></header>
-   <video key={playing.url} src={playing.url} controls playsInline preload="metadata"/>
+   {playing.demo?<div className="recordings-demo-player" role="img" aria-label="پیش‌نمایش متحرک ساختگی، دادهٔ واقعی دانش‌آموز ندارد">
+    <span className="recordings-demo-kicker">SMARTCLASS · EXAM SHIELD</span>
+    <div className="recordings-demo-orbit"><i/><i/><i/></div>
+    <div className="recordings-demo-center"><b>TEST VIDEO</b><strong>DEMO ONLY</strong><small>NOT A STUDENT RECORDING</small></div>
+    <div className="recordings-demo-timeline"><i/></div>
+    <span className="recordings-demo-watermark">SAMPLE PREVIEW</span>
+   </div>:<video key={playing.url} src={playing.url} controls playsInline preload="metadata"/>}
    {playing.demo&&<p className="recordings-demo-disclaimer">این کلیپ صرفاً ساختگی و آزمایشی است؛ هیچ دانش‌آموز یا دادهٔ واقعی در آن وجود ندارد.</p>}
    {!playing.demo&&<p className="recordings-footnote">لینک پخش پس از مدت کوتاهی منقضی می‌شود؛ برای پخش دوباره، ویدئو را دوباره از فهرست باز کن.</p>}
   </section>}
