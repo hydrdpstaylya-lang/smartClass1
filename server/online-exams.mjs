@@ -190,13 +190,37 @@ export function onlineExams(db) {
         return done({ok: true, active: body.active});
       }
       if (action === 'results' && req.method === 'GET' && !submissionId) {
-        if (!existing) return done({results: [], total: 0});
+        if (!existing) return done({results: [], total: 0, active: [], analysis: []});
         const rows = db.prepare(
           "SELECT s.id,s.student_name,s.class_name,s.submitted_at,s.auto_score,s.manual_score,s.max_score,s.status,s.elapsed_seconds," +
           "(SELECT count(*) FROM exam_integrity_events i WHERE i.submission_id=s.id) AS integrity_events " +
           "FROM exam_submissions s WHERE s.publication_id=? AND s.status<>'in_progress' ORDER BY s.submitted_at DESC LIMIT 300"
         ).all(existing.id);
-        return done({results: rows, total: rows.length});
+        const active = db.prepare(
+          "SELECT s.id,s.student_name,s.class_name,s.started_at,s.last_activity," +
+          "(SELECT count(*) FROM exam_integrity_events i WHERE i.submission_id=s.id) AS integrity_events " +
+          "FROM exam_submissions s WHERE s.publication_id=? AND s.status='in_progress' ORDER BY s.last_activity DESC LIMIT 300"
+        ).all(existing.id);
+        const answerRows = db.prepare("SELECT answers FROM exam_submissions WHERE publication_id=? AND status<>'in_progress' ORDER BY submitted_at DESC LIMIT 300").all(existing.id);
+        const exam = JSON.parse(existing.exam_body || examRow.body);
+        const analysis = exam.questions.map((question,index) => {
+          let answered=0,correct=0;
+          for(const row of answerRows){
+            const answers=JSON.parse(row.answers||'{}');
+            const answer=answers[String(index)];
+            const hasAnswer=question.type==='choice'
+              ? !!answer&&Number.isInteger(answer.choiceId)
+              : question.type==='boolean' ? typeof answer==='boolean'
+              : typeof answer==='string'&&answer.trim().length>0;
+            if(hasAnswer)answered++;
+            if(question.type==='choice'&&answer?.choiceId===question.correctIndex)correct++;
+            if(question.type==='boolean'&&answer===question.correctValue)correct++;
+            if(question.type==='fill'&&hasAnswer&&normalizeFillAnswer(answer)===normalizeFillAnswer(question.answer))correct++;
+          }
+          return {index,prompt:question.prompt,type:question.type,skill:question.skill||'',submitted:answerRows.length,answered,correct,
+            accuracy:question.type==='short'?null:Math.round(correct/Math.max(1,answerRows.length)*100)};
+        });
+        return done({results: rows, total: rows.length, active, analysis});
       }
       if (action === 'results' && req.method === 'GET' && submissionId && !gradeAction) {
         if (!existing) fail(404, 'لینک آزمون پیدا نشد.');
