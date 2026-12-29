@@ -159,6 +159,7 @@ $('candidate-form').addEventListener('submit', async event => {
 function isAnswered(question) {
   const value = state.answers[String(question.id)];
   if (question.type === 'choice') return !!value && Number.isInteger(value.choiceId);
+  if (question.type === 'boolean') return typeof value === 'boolean';
   return typeof value === 'string' && value.trim().length > 0;
 }
 function updateProgress() {
@@ -195,27 +196,57 @@ function makeOption(question, option, index) {
   });
   return label;
 }
+function makeBooleanOption(question, value, labelText) {
+  const label = document.createElement('label');
+  label.className = 'answer-option';
+  const radio = document.createElement('input');
+  radio.type = 'radio';
+  radio.name = 'question-' + question.id;
+  radio.value = String(value);
+  radio.checked = state.answers[String(question.id)] === value;
+  const text = document.createElement('span');
+  text.className = 'option-text';
+  text.textContent = labelText;
+  label.append(radio, text);
+  radio.addEventListener('change', () => {
+    state.answers[String(question.id)] = value;
+    saveLocalSession();
+    updateProgress();
+    scheduleServerSave();
+  });
+  return label;
+}
 function renderQuestion() {
   const q = state.questions[state.current];
   if (!q) return;
+  const labels = {choice:'چهارگزینه‌ای',short:'تشریحی',boolean:'درست یا نادرست',fill:'جای خالی'};
   $('question-counter').textContent = 'سؤال ' + fa(state.current + 1) + ' از ' + fa(state.questions.length);
-  $('question-kind').textContent = q.type === 'choice' ? 'چهارگزینه‌ای' : 'پاسخ کوتاه';
+  $('question-kind').textContent = labels[q.type] || 'سؤال';
   $('question-prompt').textContent = q.prompt;
   const area = $('answer-area');
   area.replaceChildren();
   if (q.type === 'choice') {
     (q.options || []).forEach((option, index) => area.append(makeOption(q, option, index)));
+  } else if (q.type === 'boolean') {
+    area.append(makeBooleanOption(q, true, 'درست'));
+    area.append(makeBooleanOption(q, false, 'نادرست'));
   } else {
     const label = document.createElement('label');
     label.className = 'field short-answer-field';
-    label.textContent = 'پاسخ خود را بنویس:';
-    const input = document.createElement('textarea');
-    input.rows = 5;
-    input.maxLength = 2000;
-    input.placeholder = 'پاسخ کوتاه خود را اینجا بنویس…';
+    label.textContent = q.type === 'fill' ? 'پاسخ جای خالی:' : 'پاسخ تشریحی خود را بنویس:';
+    const input = document.createElement(q.type === 'fill' ? 'input' : 'textarea');
+    if (q.type === 'fill') {
+      input.type = 'text';
+      input.maxLength = 1000;
+      input.placeholder = 'کلمه یا عبارت درست را بنویس…';
+    } else {
+      input.rows = 5;
+      input.maxLength = 2000;
+      input.placeholder = 'پاسخ تشریحی خود را اینجا بنویس…';
+    }
     input.value = state.answers[String(q.id)] || '';
     input.addEventListener('input', () => {
-      state.answers[String(q.id)] = input.value.slice(0, 2000);
+      state.answers[String(q.id)] = input.value.slice(0, q.type === 'fill' ? 1000 : 2000);
       saveLocalSession();
       updateProgress();
       scheduleServerSave();
