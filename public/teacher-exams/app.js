@@ -91,6 +91,61 @@ $('cancel').onclick=()=>controller?.abort();
 $('edit').onclick=()=>{editing=!editing;render();};
 $('new-exam').onclick=()=>{if(!mayReplace())return;draft=null;savedId=null;revision=0;publication=null;dirty=false;editing=false;showAnswers=false;notify('');renderPublication();render();form.elements.namedItem('topic').focus();};
 form.elements.namedItem('reference').addEventListener('input',event=>$('source-count').textContent=fa(event.target.value.length)+' / ۶۰۰۰');
+
+function loadBrowserScript(url,globalName){
+ if(window[globalName])return Promise.resolve(window[globalName]);
+ return new Promise((resolve,reject)=>{
+  const existing=document.querySelector('script[data-smartclass-loader="'+globalName+'"]');
+  if(existing){existing.addEventListener('load',()=>resolve(window[globalName]),{once:true});existing.addEventListener('error',()=>reject(Error('بارگذاری ابزار استخراج فایل ناموفق بود.')),{once:true});return;}
+  const script=document.createElement('script');script.src=url;script.async=true;script.crossOrigin='anonymous';script.dataset.smartclassLoader=globalName;
+  script.onload=()=>window[globalName]?resolve(window[globalName]):reject(Error('ابزار استخراج فایل در دسترس نیست.'));
+  script.onerror=()=>reject(Error('ارتباط با کتابخانهٔ استخراج فایل برقرار نشد.'));
+  document.head.append(script);
+ });
+}
+async function extractReferenceFile(file){
+ const status=$('source-file-status'),reference=form.elements.namedItem('reference');
+ if(!file)return;
+ if(file.size>20*1024*1024){status.textContent='حجم فایل باید کمتر از ۲۰ مگابایت باشد.';return;}
+ if(reference.value.trim()&&!confirm('متن فعلی با محتوای فایل جایگزین شود؟'))return;
+ const extension=file.name.toLowerCase().split('.').pop();
+ status.textContent='در حال استخراج متن فایل…';
+ try{
+  let extracted='';
+  if(extension==='txt'||extension==='md')extracted=await file.text();
+  else if(extension==='docx'){
+   const mammoth=await loadBrowserScript('https://cdn.jsdelivr.net/npm/mammoth@1.13.1/mammoth.browser.min.js','mammoth');
+   const result=await mammoth.extractRawText({arrayBuffer:await file.arrayBuffer()});
+   extracted=result.value||'';
+  }else if(extension==='pdf'){
+   const pdfjs=await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.min.mjs');
+   pdfjs.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.worker.min.mjs';
+   const pdf=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
+   const pageLimit=Math.min(pdf.numPages,40),parts=[];
+   for(let pageNumber=1;pageNumber<=pageLimit;pageNumber++){
+    const page=await pdf.getPage(pageNumber),content=await page.getTextContent();
+    parts.push(content.items.map(item=>(typeof item.str==='string'?item.str:'')+(item.hasEOL?'\n':' ')).join(''));
+   }
+   extracted=parts.join('\n');
+   if(pdf.numPages>pageLimit)status.textContent='فقط ۴۰ صفحهٔ نخست استخراج شد؛ متن را بازبینی کن.';
+  }else throw Error('این قالب فایل پشتیبانی نمی‌شود. PDF، DOCX، TXT یا MD انتخاب کن.');
+  extracted=extracted.replace(/\u0000/g,'').replace(/[ \t]+\n/g,'\n').trim();
+  if(!extracted)throw Error('متن قابل استخراج پیدا نشد. ممکن است PDF اسکن‌شده یا تصویری باشد.');
+  const truncated=extracted.length>6000;
+  reference.value=extracted.slice(0,6000);
+  $('source-count').textContent=fa(reference.value.length)+' / ۶۰۰۰';
+  reference.dispatchEvent(new Event('input',{bubbles:true}));
+  status.textContent=truncated?'۶۰۰۰ نویسهٔ نخست وارد شد؛ متن را کوتاه و بازبینی کن.':'متن فایل با موفقیت استخراج شد؛ پیش از ساخت آزمون آن را مرور کن.';
+ }catch(error){
+  status.textContent=error.message||'استخراج فایل انجام نشد.';
+ }
+}
+
+$('source-file').addEventListener('change',event=>{
+ const file=event.target.files?.[0];
+ void extractReferenceFile(file);
+ event.target.value='';
+});
 async function refreshHistory(){const result=await api();if(user&&result.user.id!==user.id){lock('حساب کاربری عوض شده است؛ آزمون‌ساز را دوباره باز کن.');throw Error('حساب کاربری تغییر کرده است.');}user=result.user;exams=result.exams;$('saved-count').textContent=fa(result.total);return result;}
 function historyMessage(text){let node=$('history-message');if(!node){node=elem('p',{id:'history-message',class:'message error'});$('history-list').before(node);}node.textContent=text;node.hidden=!text;}
 function renderHistory(){
