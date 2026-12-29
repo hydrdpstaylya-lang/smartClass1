@@ -365,3 +365,10 @@
 .chat-composer .ai-model-picker{width:auto;max-width:210px;min-width:112px;flex:0 1 190px;height:31px;padding:4px 8px;border:1px solid #dce8df;border-radius:8px;background:#f8fbf7;color:#557663;font-size:9px;line-height:1.4;direction:rtl}
 .chat-composer .ai-model-picker:disabled{opacity:.82;cursor:default}
 @media(max-width:560px){.chat-composer .ai-model-picker{max-width:132px;min-width:92px;flex-basis:118px;font-size:8px;padding:4px 5px}}
+
+/* Raiva model and voice controls */
+.raiva-model-controls{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.raiva-model-controls label{display:flex;align-items:center;gap:6px;color:var(--rv-muted);font-size:8px}
+.raiva-model-controls select{width:auto;max-width:210px;min-width:125px;padding:5px 25px 5px 8px;border:1px solid var(--rv-border);border-radius:8px;background:var(--rv-card);color:var(--rv-ink);font-size:9px;line-height:1.5}
+.raiva-message-actions button:disabled{opacity:.55;cursor:wait}
+@media(max-width:760px){.raiva-composer-bottom{align-items:flex-start;flex-direction:column}.raiva-model-controls{width:100%;display:grid;grid-template-columns:1fr 1fr}.raiva-model-controls label{align-items:flex-start;flex-direction:column}.raiva-model-controls select{width:100%;max-width:none}.raiva-send{align-self:flex-end}}
