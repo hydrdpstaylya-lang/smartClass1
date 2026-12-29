@@ -153,3 +153,9 @@ dialog::backdrop{background:#142b4866}
 .source-upload{display:inline-flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid #dfe7f0;border-radius:10px;background:#fff;color:#294a69;font-size:11px;cursor:pointer}
 .source-upload input{max-width:210px;font:inherit;font-size:10px}
 .source-file-status{display:block;color:#71869b;font-size:10px;line-height:1.9;margin:8px 0}
+
+.integrity-events-report{margin:18px 0;padding:15px 16px;border:1px solid #dce5ef;border-radius:12px;background:#f7f9fc}
+.integrity-events-report>b{display:block;color:#24415f;font-size:12px}
+.integrity-events-report>.muted{margin:7px 0 10px;line-height:1.9}
+.integrity-event-list{margin:8px 0 0;padding-right:22px;color:#52667c;font-size:11px;line-height:2.1}
+.integrity-event-list li{padding:2px 0}
