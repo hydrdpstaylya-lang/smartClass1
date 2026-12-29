@@ -165,7 +165,7 @@ export default function Raiva(){
  return <div className={dark?'raiva-page is-dark':'raiva-page'}>
   <header className="raiva-heading">
    <div className="raiva-brand-lockup"><span className="raiva-brand-mark"><Bot size={25}/></span><div><span className="raiva-kicker">SMARTCLASS · INTELLIGENT LEARNING</span><h1>رایوا <em>همیار هوشمند یادگیری</em></h1><p>پرسش کن، از بانک سؤال پیدا کن و با کمک راهنما یاد بگیر.</p></div></div>
-   <div className="raiva-heading-actions"><span className={status.ready?'raiva-connection':'raiva-connection local'}><i/>{label}</span><button className="raiva-icon-button" onClick={()=>setDark(v=>!v)} aria-label={dark?'روشن کردن تم':'تیره کردن تم'}>{dark?<Sun size={18}/>:<Moon size={18}/>}</button></div>
+   <div className="raiva-heading-actions"><span className={status.ready?'raiva-connection':'raiva-connection local'}><i/>{label}</span><span className={status.speechReady?'raiva-connection':'raiva-connection local'} title={status.speechReady?'سرویس تولید صدای فارسی روی سرور آماده است':'کلید و منطقهٔ Azure Speech هنوز روی سرور ثبت نشده‌اند؛ پخش آنلاین فعال نیست'}><i/>{status.speechReady?'صدای آنلاین متصل':'صدای آنلاین نیازمند تنظیم'}</span><button className="raiva-icon-button" onClick={()=>setDark(v=>!v)} aria-label={dark?'روشن کردن تم':'تیره کردن تم'}>{dark?<Sun size={18}/>:<Moon size={18}/>}</button></div>
   </header>
   <div className="raiva-layout">
    <aside className="raiva-sidebar">
