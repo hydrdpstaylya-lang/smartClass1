@@ -262,3 +262,40 @@ test('mixed exams support all four question types in one published assessment',a
   assert.equal(graded.data.percent,100);
  }finally{state.db.close();}
 });
+
+
+test('weighted question points are applied to auto-score, manual grade, and final percentage',async()=>{
+ const state=setup();
+ try{
+  const base='/api/teacher-exams/'+examId;
+  const weighted={
+   ...exam,title:'آزمون با بارم شناور',count:2,kind:'mixed',
+   questions:[
+    {type:'choice',prompt:'حاصل ۴ + ۶ چند است؟',options:['۸','۹','۱۰','۱۱'],correctIndex:2,points:2.5,explanation:'۴ + ۶ = ۱۰'},
+    {type:'short',prompt:'یک کاربرد اندازه‌گیری در زندگی روزمره بنویس.',answer:'اندازه‌گیری طول میز',points:1.5,explanation:'هر پاسخ مرتبط قابل قبول است.'}
+   ]
+  };
+  const saved=await invoke(state.teacherRoute,base,'PUT',{exam:weighted,revision:1},state.token);
+  assert.equal(saved.status,200);
+  const published=await invoke(state.route,base+'/publish','POST',{durationMinutes:0,showResults:true},state.token);
+  const publicPath='/api/exams/'+published.data.publication.code;
+  const started=await invoke(state.route,publicPath+'/start','POST',{studentName:'دانش‌آموز نمونه',className:'هفتم الف'});
+  assert.equal(started.data.exam.questions[0].points,2.5);
+  assert.equal(started.data.exam.questions[1].points,1.5);
+  const submitted=await invoke(state.route,publicPath+'/submit','POST',{
+   answers:{'0':{type:'choice',choiceId:2},'1':'اندازه‌گیری طول میز'}
+  },started.data.attemptToken);
+  assert.equal(submitted.status,200);
+  assert.equal(submitted.data.result.autoScore,2.5);
+  assert.equal(submitted.data.result.maxScore,4);
+  const results=await invoke(state.route,base+'/results','GET',undefined,state.token);
+  const id=results.data.results[0].id;
+  const detail=await invoke(state.route,base+'/results/'+id,'GET',undefined,state.token);
+  assert.equal(detail.data.submission.questions[1].points,1.5);
+  const graded=await invoke(state.route,base+'/results/'+id+'/grade','POST',{manualScores:{'1':1.25}},state.token);
+  assert.equal(graded.status,200);
+  assert.equal(graded.data.manualScore,1.25);
+  assert.equal(graded.data.maxScore,4);
+  assert.equal(graded.data.percent,94);
+ }finally{state.db.close();}
+});
