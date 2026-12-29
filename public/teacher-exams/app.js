@@ -360,15 +360,9 @@ async function openQuestionBank(){
  finally{pending=false;updateControls();}
 }
 function arrangeBankQuestions(items){
- const kinds=[...new Set(items.map(item=>item.question.type))];
- if(kinds.length===1)return items.map(item=>item.question);
- if(kinds.some(type=>!['choice','short'].includes(type)))throw Error('برای ترکیب چند نوع سؤال، فعلاً فقط چهارگزینه‌ای و تشریحی را با هم انتخاب کن.');
- const choice=items.filter(item=>item.question.type==='choice');
- const short=items.filter(item=>item.question.type==='short');
- if(choice.length!==short.length&&choice.length!==short.length+1)throw Error('در آزمون ترکیبی، تعداد چهارگزینه‌ای باید برابر یا یک عدد بیشتر از تشریحی باشد.');
- const ordered=[];
- for(let i=0;i<choice.length;i++){ordered.push(choice[i].question);if(short[i])ordered.push(short[i].question);}
- return ordered;
+ const allowed=new Set(['choice','short','boolean','fill']);
+ if(items.some(item=>!allowed.has(item.question.type)))throw Error('این بانک شامل نوع سؤال پشتیبانی‌نشده است.');
+ return items.map(item=>item.question);
 }
 async function saveCurrentToBank(){
  if(!draft||pending)return;
