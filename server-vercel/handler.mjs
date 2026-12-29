@@ -15,7 +15,7 @@ export default async function handler(req,res){
   if((path==='/ai'||path==='/teacher-exams/generate')&&req.method==='POST')return await aiRoute(req,res,path);
   if(path.startsWith('/account/'))return await account(req,res,path);
   if(path.startsWith('/school/users'))return await schoolUsers(req,res,path);
-  if(path==='/exam-recordings'||path.startsWith('/teacher-exams')||path.startsWith('/exams/'))return await exams(req,res,path);
+  if(path.startsWith('/exam-recordings')||path.startsWith('/teacher-exams')||path.startsWith('/exams/'))return await exams(req,res,path);
   if(path.startsWith('/chat/'))return await chat(req,res,path);
   if(path.startsWith('/rooms')||path.startsWith('/school'))throw new ApiError(501,'کلاس زنده و مدیریت تکالیف هنوز به سرور دائمی منتقل نشده‌اند.');
   throw new ApiError(404,'این مسیر API موجود نیست.');
