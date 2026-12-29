@@ -23,7 +23,10 @@ async function request<T>(url:string,options:RequestInit={}):Promise<T>{
  return data as T
 }
 export default function TeacherExams(){
- const account=useAccount()
+ const account=useAccount(),aiStatus=useAIStatus()
+ const [models,setModels]=useState<AIModelOption[]>([])
+ const [selectedModel,setSelectedModel]=useState('')
+ const [modelsLoading,setModelsLoading]=useState(true)
  const [spec,setSpec]=useState<Spec>(initialSpec)
  const [exam,setExam]=useState<Exam|null>(null)
  const [saved,setSaved]=useState<SavedExam[]>([])
