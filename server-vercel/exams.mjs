@@ -168,8 +168,9 @@ export async function exams(req,res,path){
    // A published exam is an immutable student-facing version. Close its link
    // when the teacher edits the saved exam so new submissions cannot mix with
    // answers collected against the previous question set.
-   if(existingRows[0]?.active){
-    await db('sc_exam_publications','id='+eq(existingRows[0].id)+'&owner='+eq(u.id),'PATCH',{active:false,updated:now});
+   const activePublication=(await db('sc_exam_publications','select=id,active&exam_id='+eq(record.id)+'&owner='+eq(u.id)+'&limit=1'))[0];
+   if(activePublication?.active){
+    await db('sc_exam_publications','id='+eq(activePublication.id)+'&owner='+eq(u.id),'PATCH',{active:false,updated:now});
    }
    return send(res,200,{id:record.id,revision:b.revision+1});
   }
