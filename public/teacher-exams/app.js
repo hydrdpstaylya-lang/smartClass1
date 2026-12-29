@@ -204,11 +204,12 @@ function renderPublication(){
   $('shuffle-questions').checked=!!publication.shuffleQuestions;
   $('shuffle-options').checked=!!publication.shuffleOptions;
   $('show-results').checked=!!publication.showResults;
+  $('integrity-monitoring').checked=!!publication.integrityMonitoring;
   $('publication-code').textContent=publication.code;
   $('exam-link').value=location.origin+'/take-exam/?code='+publication.code;
   const now=Date.now();
   const scheduleState=publication.startsAt&&publication.startsAt>now?'شروع در '+new Date(publication.startsAt).toLocaleString('fa-IR')+' برنامه‌ریزی شده است.':publication.endsAt&&publication.endsAt<=now?'مهلت آزمون تمام شده است.':'';
-  $('publication-status').textContent=!publication.active?'این آزمون بسته شده است؛ برای فعال‌سازی دوباره، انتشار را بزن.':scheduleState||('لینک آزمون فعال است. مدت: '+(publication.durationMinutes?fa(publication.durationMinutes)+' دقیقه':'بدون محدودیت زمانی'));
+  $('publication-status').textContent=(!publication.active?'این آزمون بسته شده است؛ برای فعال‌سازی دوباره، انتشار را بزن.':scheduleState||('لینک آزمون فعال است. مدت: '+(publication.durationMinutes?fa(publication.durationMinutes)+' دقیقه':'بدون محدودیت زمانی')))+(publication.integrityMonitoring?' گزارش تمرکز فعال است.':' گزارش تمرکز غیرفعال است.');
   $('disable-publication').textContent=publication.active?'بستن آزمون':'آزمون بسته است';
  }
 }
@@ -231,7 +232,8 @@ $('publish-online').onclick=async()=>{
    endsAt:fromLocalDateTime($('online-end').value),
    shuffleQuestions:$('shuffle-questions').checked,
    shuffleOptions:$('shuffle-options').checked,
-   showResults:$('show-results').checked
+   showResults:$('show-results').checked,
+   integrityMonitoring:$('integrity-monitoring').checked
   };
   const data=await api('/'+savedId+'/publish',settings,'POST');
   publication=data.publication;renderPublication();
@@ -275,6 +277,7 @@ function renderResults(items){
   const row=elem('article',{class:'online-result-row'});
   const info=elem('div',{class:'online-result-info'});
   info.append(elem('b',{text:item.student_name}),elem('small',{text:(item.class_name||'بدون نام کلاس')+' · '+(item.submitted_at?new Date(item.submitted_at).toLocaleString('fa-IR'):'ثبت شده')}));
+  if(Number(item.integrity_events||0)>0)info.append(elem('small',{class:'integrity-count',text:fa(item.integrity_events)+' رخداد تمرکز ثبت‌شده'}));
   const score=elem('span',{class:'online-result-score',text:item.status==='needs_review'?'نیازمند تصحیح':fa(Number(item.auto_score||0)+Number(item.manual_score||0))+' از '+fa(item.max_score)});
   const open=elem('button',{class:'button small',text:'بررسی پاسخ‌ها',type:'button'});
   open.onclick=()=>void openSubmission(item.id);
@@ -285,10 +288,10 @@ function csvCell(value){
  const text=String(value??'');return '"'+text.replace(/"/g,'""')+'"';
 }
 function downloadResultsCsv(items){
- const rows=[['نام دانش‌آموز','کلاس','زمان ثبت','نمرهٔ خودکار','نمرهٔ تشریحی','حداکثر نمره','وضعیت','مدت پاسخ‌گویی (ثانیه)']];
+ const rows=[['نام دانش‌آموز','کلاس','زمان ثبت','نمرهٔ خودکار','نمرهٔ تشریحی','حداکثر نمره','وضعیت','رخدادهای تمرکز','مدت پاسخ‌گویی (ثانیه)']];
  for(const item of items){
   const status=item.status==='needs_review'?'نیازمند تصحیح':item.status==='graded'?'تصحیح‌شده':'در حال انجام';
-  rows.push([item.student_name,item.class_name,item.submitted_at?new Date(item.submitted_at).toLocaleString('fa-IR'):'',item.auto_score,item.manual_score,item.max_score,status,item.elapsed_seconds]);
+  rows.push([item.student_name,item.class_name,item.submitted_at?new Date(item.submitted_at).toLocaleString('fa-IR'):'',item.auto_score,item.manual_score,item.max_score,status,item.integrity_events||0,item.elapsed_seconds]);
  }
  const csv='\\uFEFF'+rows.map(row=>row.map(csvCell).join(',')).join('\\r\\n');
  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
@@ -310,6 +313,18 @@ async function openSubmission(id){
   const title=elem('div',{class:'results-heading'});
   title.append(elem('b',{text:'کارنامهٔ '+submission.studentName}),elem('span',{text:submission.className||'بدون نام کلاس'}));box.append(title);
   box.append(elem('p',{class:'muted',text:'زمان پاسخ‌گویی: '+fa(Math.floor(submission.elapsedSeconds/60))+' دقیقه · نمرهٔ خودکار: '+fa(submission.autoScore)+' از '+fa(submission.maxScore)}));
+  const integrityEvents=Array.isArray(submission.integrityEvents)?submission.integrityEvents:[];
+  const eventCounts=integrityEvents.reduce((counts,event)=>{counts[event.event_type]=(counts[event.event_type]||0)+1;return counts;},{});
+  const integrityCard=elem('section',{class:'integrity-report'});
+  integrityCard.append(elem('b',{text:'گزارش تمرکز آزمون'}));
+  integrityCard.append(elem('p',{text:integrityEvents.length?('مجموع '+fa(integrityEvents.length)+' رخداد ثبت شده است؛ این گزارش به‌تنهایی اثبات تقلب نیست.'):'هیچ رخداد تمرکزی ثبت نشده است.'}));
+  if(integrityEvents.length){
+   integrityCard.append(elem('small',{text:'پنهان‌شدن تب: '+fa(eventCounts.tab_hidden||0)+' · خارج‌شدن پنجره از حالت فعال: '+fa(eventCounts.window_blur||0)}));
+   const eventList=elem('ul',{class:'integrity-event-list'});
+   for(const event of integrityEvents){const label=event.event_type==='tab_hidden'?'تب آزمون پنهان شد':'پنجره از حالت فعال خارج شد';eventList.append(elem('li',{text:label+' · '+new Date(Number(event.occurred_at)).toLocaleString('fa-IR')}));}
+   integrityCard.append(eventList);
+  }
+  box.append(integrityCard);
   const manualScores={};
   let shortCount=0;
   submission.questions.forEach(q=>{
