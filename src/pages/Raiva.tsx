@@ -116,7 +116,8 @@ export default function Raiva(){
    if(status.ready){
     const history:AIMessage[]=nextMessages.slice(-10).map(m=>({role:m.role,content:m.content}))
     if(history.length)history[history.length-1]={role:'user',content:content+context+'\n\nبا فارسی ساده راهنمایی کن. از پاسخ‌گویی مستقیم و طولانی پرهیز کن و در پایان یک پرسش کوتاه برای فکر کردن بپرس.'}
-    const choice=aiModels.find(m=>m.key===selectedModel)\n    answer=await askAI(history,'tutor',undefined,abortRef.current.signal,choice?.provider,choice?.model)
+    const choice=aiModels.find(m=>m.key===selectedModel)
+    answer=await askAI(history,'tutor',undefined,abortRef.current.signal,choice?.provider,choice?.model)
    }else answer=localReply(matches)
    const assistant:RaivaMessage={id:newId(),role:'assistant',content:answer,sources,at:Date.now()}
    patchThread(threadId,t=>({...t,updated:Date.now(),messages:[...t.messages,assistant]}))
@@ -131,7 +132,10 @@ export default function Raiva(){
    }
   }finally{setBusy(false);abortRef.current=null}
  }
- const speak=async(message:RaivaMessage)=>{\n  try{setSpeaking(message.id);audioRef.current?.pause();const blob=await synthesizeSpeech(message.content,voice);const url=URL.createObjectURL(blob);const audio=new Audio(url);audioRef.current=audio;audio.onended=()=>{URL.revokeObjectURL(url);setSpeaking('')};audio.onerror=()=>{URL.revokeObjectURL(url);setSpeaking('')};await audio.play()}catch(e){setError((e as Error).message||'صدای فارسی آنلاین در دسترس نیست.');setSpeaking('')}\n }\n const copy=async(message:RaivaMessage)=>{
+ const speak=async(message:RaivaMessage)=>{
+  try{setSpeaking(message.id);audioRef.current?.pause();const blob=await synthesizeSpeech(message.content,voice);const url=URL.createObjectURL(blob);const audio=new Audio(url);audioRef.current=audio;audio.onended=()=>{URL.revokeObjectURL(url);setSpeaking('')};audio.onerror=()=>{URL.revokeObjectURL(url);setSpeaking('')};await audio.play()}catch(e){setError((e as Error).message||'صدای فارسی آنلاین در دسترس نیست.');setSpeaking('')}
+ }
+ const copy=async(message:RaivaMessage)=>{
   try{await navigator.clipboard.writeText(message.content);setCopied(message.id);window.setTimeout(()=>setCopied(''),1800)}
   catch{setError('کپی خودکار در این مرورگر در دسترس نیست.')}
  }
