@@ -462,7 +462,8 @@ test('private recording storage helpers use signed upload, signed download, and 
   assert.equal(requests.length,3);
   assert.equal(requests[0].method,'POST');
   assert.equal(requests[1].method,'POST');
-  assert.equal(requests[2].method,'DELETE');
+  assert.equal(requests[2].method,'POST');
+  assert.ok(requests[2].url.endsWith('/storage/v1/object/remove/exam-recordings'));
   assert.ok(requests.every(item=>item.headers.apikey==='sb_secret_unit_test_only'));
   assert.ok(requests.every(item=>!('Authorization' in item.headers)));
  }finally{
