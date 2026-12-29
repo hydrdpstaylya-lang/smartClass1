@@ -113,12 +113,14 @@ async function restoreAttempt() {
     const serverAnswers = result.answers && typeof result.answers === 'object' ? result.answers : {};
     const localAnswers = saved.answers && typeof saved.answers === 'object' ? saved.answers : {};
     state.answers = {...serverAnswers, ...localAnswers};
+    const localIsNewer = JSON.stringify(serverAnswers) !== JSON.stringify(state.answers);
     if (result.submitted) {
       showResult(result.result, result.exam.showResults);
       return;
     }
     startClock();
     showExam();
+    if (localIsNewer) scheduleServerSave();
   } catch {
     sessionStorage.removeItem(storageKey(state.code));
   }
