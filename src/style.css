@@ -372,3 +372,14 @@
 .raiva-model-controls select{width:auto;max-width:210px;min-width:125px;padding:5px 25px 5px 8px;border:1px solid var(--rv-border);border-radius:8px;background:var(--rv-card);color:var(--rv-ink);font-size:9px;line-height:1.5}
 .raiva-message-actions button:disabled{opacity:.55;cursor:wait}
 @media(max-width:760px){.raiva-composer-bottom{align-items:flex-start;flex-direction:column}.raiva-model-controls{width:100%;display:grid;grid-template-columns:1fr 1fr}.raiva-model-controls label{align-items:flex-start;flex-direction:column}.raiva-model-controls select{width:100%;max-width:none}.raiva-send{align-self:flex-end}}
+
+/* Raiva server sync and file attachment controls */
+.raiva-attachment-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 20px 10px}
+.raiva-attach-button{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--rv-border);border-radius:8px;padding:7px 10px;background:var(--rv-card);color:var(--rv-green-dark);font-size:9px}
+.raiva-attach-button:hover{background:var(--rv-soft)}
+.raiva-file-chip{display:inline-flex;align-items:center;gap:7px;max-width:100%;border:1px solid #b9d8c9;border-radius:8px;background:var(--rv-soft);padding:6px 8px;color:var(--rv-green-dark);font-size:9px}
+.raiva-file-chip>svg{flex-shrink:0}
+.raiva-file-chip button{display:grid;place-items:center;width:20px;height:20px;border-radius:5px;background:#ffffffa8;color:var(--rv-muted)}
+.raiva-message-body .raiva-sources>span:has(svg){display:inline-flex;align-items:center;gap:5px;color:var(--rv-green-dark);font-size:9px}
+.raiva-footer span:first-child{color:var(--rv-green-dark)}
+@media(max-width:760px){.raiva-attachment-row{margin:0 12px 9px}.raiva-attach-button{min-height:34px}.raiva-footer{flex-direction:column}}
