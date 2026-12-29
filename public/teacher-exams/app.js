@@ -68,7 +68,7 @@ form.addEventListener('submit',async event=>{
 });
 $('cancel').onclick=()=>controller?.abort();
 $('edit').onclick=()=>{editing=!editing;render();};
-$('new-exam').onclick=()=>{if(!mayReplace())return;draft=null;savedId=null;revision=0;dirty=false;editing=false;showAnswers=false;notify('');render();form.elements.namedItem('topic').focus();};
+$('new-exam').onclick=()=>{if(!mayReplace())return;draft=null;savedId=null;revision=0;publication=null;dirty=false;editing=false;showAnswers=false;notify('');renderPublication();render();form.elements.namedItem('topic').focus();};
 form.elements.namedItem('reference').addEventListener('input',event=>$('source-count').textContent=fa(event.target.value.length)+' / ۶۰۰۰');
 async function refreshHistory(){const result=await api();if(user&&result.user.id!==user.id){lock('حساب کاربری عوض شده است؛ آزمون‌ساز را دوباره باز کن.');throw Error('حساب کاربری تغییر کرده است.');}user=result.user;exams=result.exams;$('saved-count').textContent=fa(result.total);return result;}
 function historyMessage(text){let node=$('history-message');if(!node){node=elem('p',{id:'history-message',class:'message error'});$('history-list').before(node);}node.textContent=text;node.hidden=!text;}
@@ -78,7 +78,7 @@ function renderHistory(){
  for(const item of exams){
   const row=elem('div',{class:'history-item'}),open=elem('button',{class:'history-open',type:'button'});open.append(elem('b',{text:item.title}),elem('small',{text:`${item.subject} · پایهٔ ${grades[item.grade-1]} · ${fa(item.count)} سؤال · ${new Date(item.updated).toLocaleDateString('fa-IR')}`}));
   open.onclick=async()=>{if(pending||!mayReplace())return;pending=true;updateControls();try{const data=await api('/'+item.id);draft=data.exam;savedId=data.id;revision=data.revision;dirty=false;editing=false;showAnswers=false;applySpec(draft);await loadPublication();render();$('history').close();notify('آزمون ذخیره‌شده باز شد.');}catch(error){historyMessage(error.message);}finally{pending=false;updateControls();}};
-  const remove=elem('button',{class:'text-button',text:'حذف',type:'button'});remove.setAttribute('aria-label','حذف آزمون '+item.title);remove.onclick=async()=>{if(pending)return;if(!confirm(`آزمون «${item.title}» از حساب تو حذف شود؟`))return;pending=true;updateControls();try{await api('/'+item.id,undefined,'DELETE');if(savedId===item.id){savedId=null;revision=0;dirty=!!draft;updateControls();}await refreshHistory();renderHistory();}catch(error){historyMessage(error.message);}finally{pending=false;updateControls();}};
+  const remove=elem('button',{class:'text-button',text:'حذف',type:'button'});remove.setAttribute('aria-label','حذف آزمون '+item.title);remove.onclick=async()=>{if(pending)return;if(!confirm(`آزمون «${item.title}» از حساب تو حذف شود؟`))return;pending=true;updateControls();try{await api('/'+item.id,undefined,'DELETE');if(savedId===item.id){savedId=null;revision=0;publication=null;dirty=!!draft;renderPublication();updateControls();}await refreshHistory();renderHistory();}catch(error){historyMessage(error.message);}finally{pending=false;updateControls();}};
   row.append(open,remove);list.append(row);
  }
 }
@@ -101,6 +101,10 @@ function renderPublication(){
  $('disable-publication').disabled=busy||pending||!savedId||!publication||!publication.active;
  $('publish-online').disabled=busy||pending||!draft;
  if(publication){
+  $('online-duration').value=String(publication.durationMinutes||0);
+  $('shuffle-questions').checked=!!publication.shuffleQuestions;
+  $('shuffle-options').checked=!!publication.shuffleOptions;
+  $('show-results').checked=!!publication.showResults;
   $('publication-code').textContent=publication.code;
   $('exam-link').value=location.origin+'/take-exam/?code='+publication.code;
   $('publication-status').textContent=publication.active?'لینک آزمون فعال است. مدت: '+(publication.durationMinutes?fa(publication.durationMinutes)+' دقیقه':'بدون محدودیت زمانی'):( 'این آزمون بسته شده است؛ برای فعال‌سازی دوباره، انتشار را بزن.');
