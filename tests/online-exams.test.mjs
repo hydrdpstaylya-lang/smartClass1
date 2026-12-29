@@ -331,7 +331,9 @@ test('integrity events are rejected when monitoring is disabled',async()=>{
   const published=await invoke(state.route,base+'/publish','POST',{durationMinutes:0},state.token);
   const publicPath='/api/exams/'+published.data.publication.code;
   const started=await invoke(state.route,publicPath+'/start','POST',{studentName:'دانش‌آموز نمونه'});
-  const response=await invoke(state.route,publicPath+'/integrity','POST',{type:'tab_hidden'},started.data.attemptToken);
-  assert.equal(response.status,403);
+  await assert.rejects(
+   () => invoke(state.route,publicPath+'/integrity','POST',{type:'tab_hidden'},started.data.attemptToken),
+   error=>error&&error.status===403
+  );
  }finally{state.db.close();}
 });
