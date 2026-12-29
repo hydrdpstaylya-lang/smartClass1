@@ -14,7 +14,17 @@ const state = {
   saving: false,
   saveQueued: false,
   integrityLastSent: {},
-  heartbeatTimer: null
+  heartbeatTimer: null,
+  recorder: null,
+  recordingStream: null,
+  recordingChunks: [],
+  recordingMimeType: '',
+  recordingScope: 'screen_only',
+  recordingStartedAt: 0,
+  recordingUploadPromise: null,
+  recordingBytes: 0,
+  recordingId: '',
+  recordingMaxBytes: 104857600
 };
 const storageKey = code => 'smartclass.online-exam.' + code;
 
@@ -71,6 +81,7 @@ async function lookupExam(code) {
     'مهلت شرکت در این آزمون پایان یافته است.';
   $('candidate-form').hidden = status !== 'open';
   $('integrity-disclosure').hidden = !state.exam.integrityMonitoring;
+  $('screen-recording-disclosure').hidden = !state.exam.screenRecordingEnabled;
   $('exam-summary').hidden = false;
   $('join-card').classList.add('loaded');
   notice(result.message || '');
@@ -122,6 +133,155 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('blur', () => {
   if (document.visibilityState !== 'hidden') recordIntegrityEvent('window_blur');
 });
+function chooseRecordingMimeType() {
+  if (!window.MediaRecorder) return '';
+  const options = ['video/webm;codecs=vp8,opus','video/webm;codecs=vp9,opus','video/webm','video/mp4'];
+  return options.find(type => MediaRecorder.isTypeSupported(type)) || '';
+}
+function setRecordingStatus(message, failed = false) {
+  const box = $('recording-status');
+  if (!box) return;
+  box.textContent = message;
+  box.classList.toggle('failed', failed);
+}
+function updateRecordingControls() {
+  const panel = $('recording-panel');
+  if (!panel) return;
+  const enabled = !!state.exam?.screenRecordingEnabled && !!state.attemptToken && !state.submitting;
+  panel.hidden = !enabled;
+  if (!enabled) return;
+  const button = $('recording-start-button');
+  const supported = !!(navigator.mediaDevices?.getDisplayMedia && chooseRecordingMimeType());
+  if (!supported && !state.recorder) {
+    button.disabled = true;
+    setRecordingStatus('این مرورگر ضبط صفحه را پشتیبانی نمی‌کند. هیچ ضبطی انجام نمی‌شود؛ آزمون بدون ضبط ادامه دارد.');
+  } else if (state.recorder && state.recorder.state === 'recording') {
+    button.hidden = true;
+    $('recording-active-indicator').hidden = false;
+    setRecordingStatus(state.recordingScope === 'screen_and_system_audio'
+      ? 'تصویر صفحه و صدای سیستم در حال ثبت است. می‌توانی اشتراک‌گذاری را از خود دستگاه متوقف کنی.'
+      : 'تصویر صفحه در حال ثبت است؛ صدای سیستم در این دستگاه در دسترس نبود.');
+  }
+}
+async function requestScreenRecording() {
+  if (!state.exam?.screenRecordingEnabled || !state.attemptToken || state.submitting) return;
+  const mimeType = chooseRecordingMimeType();
+  if (!navigator.mediaDevices?.getDisplayMedia || !mimeType) {
+    setRecordingStatus('این مرورگر امکان ضبط صفحه را ندارد؛ آزمون بدون ضبط ادامه می‌یابد.', true);
+    return;
+  }
+  $('recording-start-button').disabled = true;
+  setRecordingStatus('پنجرهٔ رسمی اشتراک‌گذاری صفحه را تأیید کن. ضبط هنوز آغاز نشده است.');
+  try {
+    // This call is intentionally made directly from the student's button click.
+    // The browser/OS owns the share picker and the student chooses what to share.
+    const stream = await navigator.mediaDevices.getDisplayMedia({
+      video: {frameRate: {ideal: 12, max: 15}},
+      audio: true
+    });
+    const videoTrack = stream.getVideoTracks()[0];
+    if (!videoTrack) throw new Error('سیستم‌عامل اجازهٔ اشتراک‌گذاری تصویر صفحه را نداد.');
+    state.recordingStream = stream;
+    state.recordingMimeType = mimeType;
+    state.recordingScope = stream.getAudioTracks().length ? 'screen_and_system_audio' : 'screen_only';
+    state.recordingChunks = [];
+    state.recordingBytes = 0;
+    state.recordingStartedAt = Date.now();
+    const recorder = new MediaRecorder(stream, {
+      mimeType,
+      videoBitsPerSecond: 320000,
+      audioBitsPerSecond: 48000
+    });
+    state.recorder = recorder;
+    state.recordingUploadPromise = new Promise(resolve => {
+      recorder.addEventListener('stop', () => {
+        void uploadFinishedRecording().finally(resolve);
+      }, {once: true});
+    });
+    recorder.addEventListener('dataavailable', event => {
+      if (!event.data || !event.data.size) return;
+      state.recordingBytes += event.data.size;
+      if (state.recordingBytes > state.recordingMaxBytes) {
+        setRecordingStatus('حجم ضبط به سقف ۱۰۰ مگابایت رسید؛ ضبط متوقف می‌شود و فایل فعلی بارگذاری خواهد شد.', true);
+        if (recorder.state === 'recording') recorder.stop();
+        return;
+      }
+      state.recordingChunks.push(event.data);
+    });
+    videoTrack.addEventListener('ended', () => {
+      void stopScreenRecording();
+    }, {once: true});
+    recorder.start(4000);
+    $('recording-start-button').hidden = true;
+    $('recording-active-indicator').hidden = false;
+    setRecordingStatus(state.recordingScope === 'screen_and_system_audio'
+      ? 'تصویر صفحه و صدای سیستم در حال ضبط است. دوربین و میکروفون ضبط نمی‌شوند.'
+      : 'تصویر صفحه در حال ضبط است؛ این دستگاه صدای سیستم را ارائه نکرد.');
+  } catch (error) {
+    if (state.recordingStream) state.recordingStream.getTracks().forEach(track => track.stop());
+    state.recordingStream = null;
+    state.recorder = null;
+    $('recording-start-button').disabled = false;
+    const message = error && error.name === 'NotAllowedError'
+      ? 'مجوز ضبط پذیرفته نشد یا اشتراک‌گذاری لغو شد؛ آزمون بدون ضبط ادامه پیدا می‌کند.'
+      : (error?.message || 'ضبط صفحه در این دستگاه شروع نشد؛ آزمون بدون ضبط ادامه می‌یابد.');
+    setRecordingStatus(message, true);
+  }
+}
+async function uploadFinishedRecording() {
+  const recorder = state.recorder;
+  const mimeType = state.recordingMimeType || recorder?.mimeType || 'video/webm';
+  const blob = new Blob(state.recordingChunks, {type: mimeType});
+  const durationSeconds = Math.max(1, Math.round((Date.now() - state.recordingStartedAt) / 1000));
+  try {
+    if (blob.size < 1024) throw new Error('فایل ضبط‌شده برای ذخیره‌سازی معتبر نیست.');
+    if (blob.size > state.recordingMaxBytes) throw new Error('حجم ویدئو از سقف ۱۰۰ مگابایت بیشتر است.');
+    setRecordingStatus('ضبط پایان یافت؛ فایل در فضای خصوصی بارگذاری می‌شود…');
+    const init = await api('/api/exams/' + state.code + '/recording-init', {
+      method: 'POST',
+      token: state.attemptToken,
+      body: {consent: true, mimeType, scope: state.recordingScope}
+    });
+    state.recordingId = init.recordingId;
+    const uploaded = await fetch(init.uploadUrl, {
+      method: 'PUT',
+      headers: {'Content-Type': mimeType},
+      body: blob,
+      cache: 'no-store'
+    });
+    if (!uploaded.ok) throw new Error('بارگذاری ویدئو انجام نشد (HTTP ' + uploaded.status + ').');
+    await api('/api/exams/' + state.code + '/recording-complete', {
+      method: 'POST',
+      token: state.attemptToken,
+      body: {recordingId: init.recordingId, sizeBytes: blob.size, durationSeconds}
+    });
+    setRecordingStatus('ویدئو با موفقیت در آرشیو خصوصی مدرسه ثبت شد.');
+  } catch (error) {
+    if (state.recordingId) {
+      void api('/api/exams/' + state.code + '/recording-failed', {
+        method: 'POST', token: state.attemptToken, body: {recordingId: state.recordingId}
+      }).catch(() => {});
+    }
+    setRecordingStatus((error?.message || 'بارگذاری ویدئو انجام نشد.') + ' پاسخ‌های آزمون همچنان جداگانه ثبت می‌شوند.', true);
+  } finally {
+    if (state.recordingStream) state.recordingStream.getTracks().forEach(track => track.stop());
+    state.recordingStream = null;
+    state.recorder = null;
+    state.recordingChunks = [];
+    state.recordingBytes = 0;
+    $('recording-active-indicator').hidden = true;
+    $('recording-start-button').hidden = false;
+    $('recording-start-button').disabled = false;
+  }
+}
+async function stopScreenRecording() {
+  const recorder = state.recorder;
+  if (!recorder) return state.recordingUploadPromise || Promise.resolve();
+  const pending = state.recordingUploadPromise;
+  if (recorder.state !== 'inactive') recorder.stop();
+  if (pending) await pending;
+}
+$('recording-start-button').addEventListener('click', () => void requestScreenRecording());
 function loadLocalSession() {
   try {
     const raw = sessionStorage.getItem(storageKey(state.code));
@@ -185,6 +345,8 @@ $('candidate-form').addEventListener('submit', async event => {
     saveLocalSession();
     startClock();
     showExam();
+    updateRecordingControls();
+    if (state.exam?.screenRecordingEnabled && !state.recorder) setRecordingStatus('برای شروع ضبط، روی «اجازه می‌دهم» بزن؛ می‌توانی بدون ضبط هم آزمون بدهی.');
   } catch (error) {
     notice(error.message, true);
   } finally {
@@ -375,6 +537,7 @@ async function submitExam(expired) {
   clearTimeout(state.saveTimer);
   while (state.saving) await new Promise(resolve => setTimeout(resolve, 30));
   await saveAnswersToServer();
+  await stopScreenRecording();
   clearTimeout(state.saveTimer);
   state.saveQueued = false;
   state.submitting = true;
@@ -419,6 +582,7 @@ function startClock() {
 }
 function showResult(result, showResults) {
   clearInterval(state.timer);
+  $('recording-panel').hidden = true;
   stopExamHeartbeat();
   $('exam-panel').hidden = true;
   $('join-card').hidden = true;
