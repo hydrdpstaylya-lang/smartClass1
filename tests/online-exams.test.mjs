@@ -402,10 +402,12 @@ test('exam recordings archive is restricted to educators and hides private stora
   const published=await invoke(state.route,base+'/publish','POST',{durationMinutes:0,integrityMonitoring:true},state.token);
   const publicPath='/api/exams/'+published.data.publication.code;
   const started=await invoke(state.route,publicPath+'/start','POST',{studentName:'دانش‌آموز نمونه',className:'هفتم الف'});
+  const publicationId=state.db.prepare('SELECT id FROM exam_publications WHERE code=?').get(published.data.publication.code).id;
+  const submissionId=state.db.prepare('SELECT id FROM exam_submissions WHERE publication_id=?').get(publicationId).id;
   const recordingId='223e4567-e89b-42d3-a456-426614174000';
   state.db.prepare(
    'INSERT INTO exam_recordings(id,publication_id,submission_id,storage_path,mime_type,size_bytes,duration_seconds,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)'
-  ).run(recordingId,published.data.publication.id,started.data.submissionId||state.db.prepare('SELECT id FROM exam_submissions WHERE publication_id=?').get(published.data.publication.id).id,'private/session-1.webm','video/webm',4096,30,'ready',Date.now());
+  ).run(recordingId,publicationId,submissionId,'private/session-1.webm','video/webm',4096,30,'ready',Date.now());
 
   const teacherList=await invoke(state.route,'/api/exam-recordings','GET',undefined,state.token);
   assert.equal(teacherList.status,200);
