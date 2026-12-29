@@ -4,6 +4,27 @@ import {digest, HttpError, text} from './security.mjs';
 
 const fail = (status, message) => { throw new HttpError(status, message); };
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
+const integrityCounters = {tab_hidden:'tabHiddenCount',connection_lost:'connectionLossCount',connection_restored:'connectionRestoredCount'};
+function answerObject(value) {
+  let parsed=value;
+  if(typeof parsed==='string'){try{parsed=JSON.parse(parsed);}catch{parsed={};}}
+  return object(parsed)?{...parsed}:{};
+}
+function integrityReport(value) {
+  const source=object(value)?value:{};
+  const count=key=>Number.isSafeInteger(source[key])&&source[key]>=0?Math.min(source[key],10000):0;
+  const allowed=new Set(Object.keys(integrityCounters));
+  const events=Array.isArray(source.events)?source.events.filter(item=>object(item)&&allowed.has(item.type)&&Number.isFinite(item.at)).slice(-12).map(item=>({type:item.type,at:item.at})):[];
+  const tabHiddenCount=count('tabHiddenCount'),connectionLossCount=count('connectionLossCount');
+  return {tabHiddenCount,connectionLossCount,connectionRestoredCount:count('connectionRestoredCount'),lastEventAt:Number.isFinite(source.lastEventAt)?source.lastEventAt:null,events,needsTeacherReview:tabHiddenCount>=3||connectionLossCount>=3};
+}
+function integrityFromAnswers(value){return integrityReport(answerObject(value).__integrity);}
+function answersWithoutIntegrity(value){const answers=answerObject(value);delete answers.__integrity;return answers;}
+function recordIntegrityEvent(value,type,at) {
+  const report=integrityReport(value),counter=integrityCounters[type];
+  if(!counter)fail(400,'نوع رخداد آزمون معتبر نیست.');
+  return integrityReport({...report,[counter]:report[counter]+1,lastEventAt:at,events:[...report.events,{type,at}].slice(-12)});
+}
 const shuffle = items => {
   const out = [...items];
   for (let i = out.length - 1; i > 0; i--) {
@@ -172,9 +193,9 @@ export function onlineExams(db) {
       if (action === 'results' && req.method === 'GET' && !submissionId) {
         if (!existing) return done({results: [], total: 0});
         const rows = db.prepare(
-          "SELECT id,student_name,class_name,submitted_at,auto_score,manual_score,max_score,status,elapsed_seconds FROM exam_submissions WHERE publication_id=? AND status<>'in_progress' ORDER BY submitted_at DESC LIMIT 300"
+          "SELECT id,student_name,class_name,submitted_at,auto_score,manual_score,max_score,status,elapsed_seconds,answers FROM exam_submissions WHERE publication_id=? AND status<>'in_progress' ORDER BY submitted_at DESC LIMIT 300"
         ).all(existing.id);
-        return done({results: rows, total: rows.length});
+        return done({results: rows.map(row=>({...row,integrity:integrityFromAnswers(row.answers)})), total: rows.length});
       }
       if (action === 'results' && req.method === 'GET' && submissionId && !gradeAction) {
         if (!existing) fail(404, 'لینک آزمون پیدا نشد.');
@@ -182,6 +203,8 @@ export function onlineExams(db) {
         if (!row || row.status === 'in_progress') fail(404, 'پاسخ ثبت‌شده پیدا نشد.');
         const exam = JSON.parse(existing.exam_body || examRow.body);
         const answers = JSON.parse(row.answers || '{}');
+        const integrity=integrityReport(answers.__integrity);
+        delete answers.__integrity;
         const manualScores = JSON.parse(row.manual_scores || '{}');
         const questions = exam.questions.map((q, index) => ({
           index, type: q.type, prompt: q.prompt,
@@ -197,7 +220,7 @@ export function onlineExams(db) {
             id: row.id, studentName: row.student_name, className: row.class_name,
             submittedAt: row.submitted_at, elapsedSeconds: row.elapsed_seconds,
             autoScore: row.auto_score, manualScore: row.manual_score, maxScore: row.max_score,
-            status: row.status, questions
+            status: row.status, integrity, questions
           }
         });
       }
@@ -224,7 +247,7 @@ export function onlineExams(db) {
       return done({error: 'مسیر نتیجهٔ آزمون پیدا نشد.'}, 404);
     }
 
-    const publicMatch = path.match(/^\/api\/exams\/([A-Z0-9]{8})(?:\/(start|submit|attempt))?$/);
+    const publicMatch = path.match(/^\/api\/exams\/([A-Z0-9]{8})(?:\/(start|submit|attempt|event))?$/);
     if (!publicMatch) return false;
     const [, rawCode, action] = publicMatch;
     const publicationRow = loadPublication(rawCode.toUpperCase());
@@ -269,8 +292,22 @@ export function onlineExams(db) {
         startedAt: attempt.started_at,
         exam: {...metadata, questions: presentation},
         result: studentResult(attempt, publicationRow),
-        answers: JSON.parse(attempt.answers || '{}')
+        answers: answersWithoutIntegrity(attempt.answers),
+        integrity: integrityFromAnswers(attempt.answers)
       });
+    }
+    if (action === 'event' && req.method === 'POST') {
+      if (!attempt) fail(401, 'جلسهٔ آزمون پیدا نشد؛ کد را دوباره وارد کن.');
+      if (attempt.submitted_at) fail(409, 'آزمون ثبت نهایی شده است.');
+      rate.check('exam-integrity:' + (req.socket.remoteAddress || 'unknown'), 90);
+      const body=await readJSON(req,2000),type=body?.type;
+      if (!Object.hasOwn(integrityCounters,type)) fail(400, 'نوع رخداد آزمون معتبر نیست.');
+      const currentAnswers=answerObject(attempt.answers);
+      const integrity=recordIntegrityEvent(currentAnswers.__integrity,type,Date.now());
+      currentAnswers.__integrity=integrity;
+      db.prepare('UPDATE exam_submissions SET answers=? WHERE id=? AND submitted_at IS NULL')
+        .run(JSON.stringify(currentAnswers),attempt.id);
+      return done({ok:true,integrity});
     }
     if (action === 'attempt' && req.method === 'PUT') {
       if (!attempt) fail(401, 'جلسهٔ آزمون پیدا نشد؛ کد را دوباره وارد کن.');
@@ -281,8 +318,10 @@ export function onlineExams(db) {
       const body = await readJSON(req, 30000);
       if (!object(body.answers)) fail(400, 'ساختار پاسخ‌ها معتبر نیست.');
       const scored = scoreFor(publicExam, body.answers);
+      const cleanAnswers={...scored.cleanAnswers},storedAnswers=answerObject(attempt.answers);
+      if(storedAnswers.__integrity)cleanAnswers.__integrity=integrityReport(storedAnswers.__integrity);
       db.prepare('UPDATE exam_submissions SET answers=? WHERE id=? AND submitted_at IS NULL')
-        .run(JSON.stringify(scored.cleanAnswers), attempt.id);
+        .run(JSON.stringify(cleanAnswers), attempt.id);
       return done({ok: true, savedAt: now});
     }
     if (action === 'submit' && req.method === 'POST') {
@@ -294,10 +333,12 @@ export function onlineExams(db) {
       const body = await readJSON(req, 30000);
       if (!object(body.answers)) fail(400, 'ساختار پاسخ‌ها معتبر نیست.');
       const scored = scoreFor(publicExam, body.answers);
+      const finalAnswers={...scored.cleanAnswers},storedAnswers=answerObject(attempt.answers);
+      if(storedAnswers.__integrity)finalAnswers.__integrity=integrityReport(storedAnswers.__integrity);
       const elapsed = Math.max(0, Math.min(86400, Math.floor((now - attempt.started_at) / 1000)));
       const status = scored.shortCount ? 'needs_review' : 'graded';
       db.prepare('UPDATE exam_submissions SET submitted_at=?,answers=?,auto_score=?,manual_score=0,manual_scores=?,status=?,elapsed_seconds=? WHERE id=? AND submitted_at IS NULL')
-        .run(now, JSON.stringify(scored.cleanAnswers), scored.autoScore, '{}', status, elapsed, attempt.id);
+        .run(now, JSON.stringify(finalAnswers), scored.autoScore, '{}', status, elapsed, attempt.id);
       const updated = db.prepare('SELECT * FROM exam_submissions WHERE id=?').get(attempt.id);
       return done({ok: true, submitted: true, result: studentResult(updated, publicationRow)});
     }
