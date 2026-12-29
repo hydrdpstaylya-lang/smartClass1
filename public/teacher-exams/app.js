@@ -226,7 +226,7 @@ function renderResults(items,active=[],analysis=[]){
   const activity=item.activity||{};
   const flags=elem('span',{class:'live-event-count',text:'تغییر وضعیت برگه: '+fa(activity.visibilityHidden||0)+' · قطع اتصال ثبت‌شده: '+fa(activity.offline||0)});
   const last=elem('small',{class:'muted',text:item.last_activity?'آخرین فعالیت: '+new Date(item.last_activity).toLocaleTimeString('fa-IR'):'فعالیت ثبت‌شده‌ای نیست'});
-  row.append(info,elem('div',{class:'live-student-meta'},flags,last));live.append(row);
+  const meta=elem('div',{class:'live-student-meta'});meta.append(flags,last);row.append(info,meta);live.append(row);
  });
  box.append(live);
  if(analysis.length){
