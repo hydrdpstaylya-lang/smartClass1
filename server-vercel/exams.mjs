@@ -225,7 +225,7 @@ export async function exams(req,res,path){
    const enriched=results.map(row=>({...row,integrity_events:counts.get(row.id)||0}));
    const active=activeRows.map(row=>({...row,integrity_events:counts.get(row.id)||0}));
    const exam=validateExam(existing.exam_body||examRecord.body);
-   const analysis=exam.questions.map((q,index)=>{
+   const analysis=answerRows.length?exam.questions.map((q,index)=>{
     let answered=0,correct=0;
     for(const row of answerRows){
      const a=row.answers?.[String(index)];
@@ -236,7 +236,7 @@ export async function exams(req,res,path){
      if(q.type==='fill'&&has&&normalizeFillAnswer(a)===normalizeFillAnswer(q.answer))correct++;
     }
     return {index,prompt:q.prompt,type:q.type,skill:q.skill||'',submitted:answerRows.length,answered,correct,accuracy:q.type==='short'?null:Math.round(correct/Math.max(1,answerRows.length)*100)};
-   });
+   }) : [];
    return send(res,200,{results:enriched,total:enriched.length,active,analysis});
   }
   if(action==='results'&&method==='GET'&&submissionId&&!gradeAction){
