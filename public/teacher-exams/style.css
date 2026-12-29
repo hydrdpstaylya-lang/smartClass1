@@ -95,3 +95,18 @@ dialog::backdrop{background:#142b4866}
 .close-button{border-color:#dce5ef;color:#60758c}
 .app-footer{color:#91a0b1}
 @media(hover:hover){.settings form,.online-publish{transition:box-shadow .2s,border-color .2s}.settings form:hover,.online-publish:hover{border-color:#d4e2f0;box-shadow:0 16px 38px #1a35500c}}
+
+/* Question bank */
+.bank-filters{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:8px;margin:12px 0}
+.bank-filters input,.bank-filters select{min-width:0;width:100%;border:1px solid #dfe7f0;border-radius:9px;padding:9px 10px;background:#fff;color:#2d435e;font:inherit;font-size:11px}
+.bank-status{font-size:10px;color:#6b8198;margin:5px 0 10px}
+.bank-list{max-height:42vh;overflow:auto;border-top:1px solid #e8eef5}
+.bank-item{display:flex;align-items:center;gap:10px;padding:12px 2px;border-bottom:1px solid #edf1f6}
+.bank-choice{display:flex;align-items:center;gap:10px;flex:1;min-width:0;cursor:pointer}
+.bank-choice input{width:17px;height:17px;flex:none;accent-color:#173655}
+.bank-question-text{min-width:0;display:block}
+.bank-question-text b{display:block;font-size:11px;line-height:1.9;white-space:normal}
+.bank-question-text small{display:block;color:#8192a5;font-size:9px;margin-top:3px}
+.bank-actions{display:flex;justify-content:space-between;gap:9px;margin-top:16px;flex-wrap:wrap}
+.bank-actions .button{font-size:10px}
+@media(max-width:700px){.bank-filters{grid-template-columns:1fr 1fr}.bank-actions{display:grid;grid-template-columns:1fr}.bank-item{align-items:flex-start}}
