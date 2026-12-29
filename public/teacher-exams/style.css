@@ -35,3 +35,63 @@
 .graded-question input{width:90px;min-height:34px;padding:5px 8px;border:1px solid #dce5dc;border-radius:8px}
 .result-detail>.button{margin-top:15px}
 @media(max-width:720px){.online-options{grid-template-columns:1fr}.publication-result{grid-template-columns:1fr}.publication-result .muted{grid-column:auto}.online-result-row{flex-wrap:wrap}.online-result-info{min-width:calc(100% - 10px)}.online-result-score{margin-left:auto}}
+
+
+/* SmartClass unified professional theme — navy, white and soft blue */
+:root{color-scheme:light}
+body{background:#f3f6fa;color:#1c2d43}
+.app-header{background:#fff;border-bottom-color:#e1e8f0;box-shadow:0 3px 18px #172f4a08}
+.brand-icon{background:#173655;color:#fff;box-shadow:0 7px 18px #17365520}
+.brand small,.page-name,.back,.identity{color:#71839a}
+.identity:before{background:#4b9b80}
+h1 em{color:#397eaa}
+.button{border-color:#dce5ef;color:#40546c;background:#fff;border-radius:11px}
+.button:hover:not(:disabled){background:#f2f6fb}
+.button.primary{background:#173655;border-color:#173655;color:#fff;box-shadow:0 6px 16px #17365518}
+.button.primary:hover:not(:disabled){background:#214a70}
+.text-button{color:#58799a}
+.text-button:hover:not(:disabled){color:#173655}
+.settings form,.online-publish{border-color:#e0e8f1;border-radius:17px;box-shadow:0 12px 32px #1a355008}
+.section-heading{border-bottom-color:#edf1f6}
+.step-number{background:#edf3fa;border-color:#dce7f3;color:#426b99}
+.section-heading p,.intro p,.source p,.generate-area>p,.tip p{color:#8190a2}
+.field{color:#465970}
+.field input,.field select,.field textarea,.source textarea,.question-editor textarea,.question-editor select,.title-editor{border-color:#dfe7f0;background:#fbfcfe;color:#263b54;border-radius:10px}
+.field input:focus,.field textarea:focus,.field select:focus{border-color:#82a8cf;background:#fff;box-shadow:0 0 0 3px #dceaf8}
+.segmented{border-color:#e0e7ef;background:#f5f8fc}
+.segmented input:checked+span{color:#234f76;box-shadow:0 2px 7px #1c3c5a12}
+.source,.question-actions,.exam-results,.result-detail{border-color:#e9eef4}
+.generate-area>p,.small-label,.tip{color:#8191a4}
+.paper{border-color:#e1e8f0;box-shadow:0 12px 32px #1a35500a;border-radius:8px}
+.empty-paper{background-color:#fbfcfe;background-image:radial-gradient(#dce7f2 .6px,transparent .6px)}
+.empty-icon{border-color:#d4e2f0;background:#f2f7fc;box-shadow:8px 10px 0 #e7eef7}
+.empty-icon>span{color:#4d83b0}
+.empty-icon i{background:#d6e3f0}
+.empty-paper h2{color:#294967}
+.empty-steps b{border-color:#dce7f1;background:#f0f5fb;color:#52799e}
+.paper-heading{border-bottom-color:#42617f}
+.question-no{color:#477ba6}
+.option-letter{background:#f0f5fa;color:#65809a}
+.question-editor{background:#f5f8fc;border-color:#e0e8f1}
+.question-editor .option-editor input{border-color:#dfe7f0}
+.message{background:#edf5fc;border-color:#d7e6f4;color:#426b91}
+.message.error{background:#fff1f0;border-color:#f1d8d5;color:#a84e48}
+.loading{border-color:#dce7f1;background:#f1f6fb}
+.spinner{border-color:#d8e5f1;border-top-color:#397eaa}
+.access{border-color:#e0e8f1;box-shadow:0 12px 32px #1a355008;color:#314b66}
+.access a{color:#397eaa}
+.online-heading p,.publication-result>div b,.publication-result .muted{color:#71849b}
+.online-options select,.publication-result input,.graded-question input{border-color:#dce5ef;background:#fbfcfe;color:#263b54}
+.online-check{color:#536b85}
+.online-check input{accent-color:#397eaa}
+.online-actions{border-top-color:#e9eef4}
+.publication-result{background:#f1f6fb;border-color:#dce7f1}
+.publication-result>div strong{color:#234f76}
+.online-result-row,.graded-question{border-top-color:#e9eef4}
+.online-result-info b,.graded-question>b{color:#314b66}
+.online-result-score,.graded-question .correct-answer{color:#397eaa}
+dialog{background:#fff;border-color:#dfe7f0;color:#263b54;box-shadow:0 30px 100px #142b4840}
+dialog::backdrop{background:#142b4866}
+.close-button{border-color:#dce5ef;color:#60758c}
+.app-footer{color:#91a0b1}
+@media(hover:hover){.settings form,.online-publish{transition:box-shadow .2s,border-color .2s}.settings form:hover,.online-publish:hover{border-color:#d4e2f0;box-shadow:0 16px 38px #1a35500c}}
