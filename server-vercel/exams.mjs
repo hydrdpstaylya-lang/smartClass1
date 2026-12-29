@@ -129,13 +129,12 @@ export async function exams(req,res,path){
   if(!SUBJECTS.includes(b.subject))throw new ApiError(400,'درس بانک سؤال معتبر نیست.');
   if(!Number.isInteger(b.grade)||b.grade<1||b.grade>9)throw new ApiError(400,'پایهٔ بانک سؤال معتبر نیست.');
   const clean=(raw,min,max,label)=>{if(typeof raw!=='string')throw new ApiError(400,label+' معتبر نیست.');const value=raw.trim();if(value.length<min||value.length>max)throw new ApiError(400,label+' طول معتبر ندارد.');return value;};
-  const topic=clean(b.topic??'',0,300,'موضوع'),tags=b.tags??[];
-  if(!Array.isArray(tags)||tags.length>8)throw new ApiError(400,'حداکثر ۸ برچسب مجاز است.');
-  const cleanTags=[...new Set(tags.map(tag=>clean(tag,1,30,'برچسب')))];
+  const topic=clean(b.topic??'',0,300,'موضوع'),defaultTags=b.tags??[];
+  const cleanTags=tags=>{if(!Array.isArray(tags)||tags.length>8)throw new ApiError(400,'حداکثر ۸ برچسب مجاز است.');return [...new Set(tags.map(tag=>clean(tag,1,30,'برچسب')))]};
   if(!Array.isArray(b.questions)||b.questions.length<1||b.questions.length>50)throw new ApiError(400,'در هر بار می‌توان ۱ تا ۵۰ سؤال ذخیره کرد.');
   const current=await db('sc_exam_question_bank','select=prompt_key&owner='+eq(u.id)+'&limit=5000');
   const known=new Set(current.map(row=>row.prompt_key));const rows=[];let duplicates=0;const now=Date.now();
-  for(const raw of b.questions){const question=bankQuestion(raw),key=bankKey(question.prompt);if(known.has(key)){duplicates++;continue;}known.add(key);rows.push({id:randomUUID(),owner:u.id,subject:b.subject,grade:b.grade,topic,prompt_key:key,question,tags:cleanTags,created:now,updated:now});}
+  for(const raw of b.questions){const question=bankQuestion(raw?.question??raw),key=bankKey(question.prompt),tags=cleanTags(raw?.tags??defaultTags);if(known.has(key)){duplicates++;continue;}known.add(key);rows.push({id:randomUUID(),owner:u.id,subject:b.subject,grade:b.grade,topic,prompt_key:key,question,tags,created:now,updated:now});}
   if(rows.length)await db('sc_exam_question_bank','','POST',rows);
   const all=await db('sc_exam_question_bank','select=id&owner='+eq(u.id)+'&limit=5000');
   return send(res,200,{ok:true,inserted:rows.length,duplicates,total:all.length});
