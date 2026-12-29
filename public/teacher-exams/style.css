@@ -161,3 +161,14 @@ dialog::backdrop{background:#142b4866}
 .integrity-report p{margin:5px 0;font-size:10px;line-height:1.8}
 .integrity-report small{font-size:9px;color:#6b8198}
 .integrity-event-list{margin:8px 0 0;padding-right:18px;color:#718195;font-size:9px;line-height:2}
+
+.live-roster,.question-analysis{margin:18px 0;padding:16px;border:1px solid #e4eaf1;border-radius:14px;background:#fbfcfe}
+.monitoring-disclaimer{margin:8px 0 14px;padding:10px 12px;border-radius:9px;background:#f3f6fa;color:#78889b;font-size:10px;line-height:2}
+.live-student-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 0;border-top:1px solid #edf1f5}
+.live-student-meta{display:grid;gap:5px;text-align:left;color:#7a8a9c;font-size:10px}
+.live-event-count{color:#60748b;font-size:10px}
+.analysis-row{display:grid;gap:6px;padding:12px 0;border-top:1px solid #edf1f5}
+.analysis-row>b{font-size:11px;line-height:1.9;color:#334a60}
+.analysis-track{height:7px;overflow:hidden;border-radius:20px;background:#e8edf3}
+.analysis-track span{height:100%;display:block;border-radius:20px;background:#619e83}
+@media(max-width:680px){.live-student-row{align-items:flex-start;flex-direction:column}.live-student-meta{text-align:right}}
