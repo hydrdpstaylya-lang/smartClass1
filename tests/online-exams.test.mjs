@@ -92,8 +92,10 @@ test('teacher publishes an exam; student starts, submits, and receives safe resu
 test('students cannot publish or inspect teacher result endpoints',async()=>{
  const state=setup();
  try{
-  const result=await invoke(state.route,'/api/teacher-exams/'+examId+'/publish','POST',{durationMinutes:0});
-  assert.equal(result.status,401);
+  await assert.rejects(
+   invoke(state.route,'/api/teacher-exams/'+examId+'/publish','POST',{durationMinutes:0}),
+   error=>error&&error.status===401
+  );
  }finally{
   state.db.close();
  }
