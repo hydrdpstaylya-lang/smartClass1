@@ -194,6 +194,7 @@ function fromLocalDateTime(value){
 function renderPublication(){
  const section=$('online-publish');section.hidden=!draft;
  $('publication-result').hidden=!publication;
+ $('integrity-monitoring').checked=!!publication?.integrityMonitoring;
  $('results-open').disabled=busy||pending||!savedId||!publication;
  $('disable-publication').disabled=busy||pending||!savedId||!publication||!publication.active;
  $('publish-online').disabled=busy||pending||!draft;
@@ -231,7 +232,8 @@ $('publish-online').onclick=async()=>{
    endsAt:fromLocalDateTime($('online-end').value),
    shuffleQuestions:$('shuffle-questions').checked,
    shuffleOptions:$('shuffle-options').checked,
-   showResults:$('show-results').checked
+   showResults:$('show-results').checked,
+   integrityMonitoring:$('integrity-monitoring').checked
   };
   const data=await api('/'+savedId+'/publish',settings,'POST');
   publication=data.publication;renderPublication();
@@ -274,7 +276,9 @@ function renderResults(items){
  items.forEach(item=>{
   const row=elem('article',{class:'online-result-row'});
   const info=elem('div',{class:'online-result-info'});
-  info.append(elem('b',{text:item.student_name}),elem('small',{text:(item.class_name||'بدون نام کلاس')+' · '+(item.submitted_at?new Date(item.submitted_at).toLocaleString('fa-IR'):'ثبت شده')}));
+  const integrityCount=Number(item.integrity_events||0);
+  const integrityLabel=integrityCount?' · رخدادهای تمرکز مرورگر: '+fa(integrityCount):'';
+  info.append(elem('b',{text:item.student_name}),elem('small',{text:(item.class_name||'بدون نام کلاس')+' · '+(item.submitted_at?new Date(item.submitted_at).toLocaleString('fa-IR'):'ثبت شده')+integrityLabel}));
   const score=elem('span',{class:'online-result-score',text:item.status==='needs_review'?'نیازمند تصحیح':fa(Number(item.auto_score||0)+Number(item.manual_score||0))+' از '+fa(item.max_score)});
   const open=elem('button',{class:'button small',text:'بررسی پاسخ‌ها',type:'button'});
   open.onclick=()=>void openSubmission(item.id);
@@ -285,10 +289,10 @@ function csvCell(value){
  const text=String(value??'');return '"'+text.replace(/"/g,'""')+'"';
 }
 function downloadResultsCsv(items){
- const rows=[['نام دانش‌آموز','کلاس','زمان ثبت','نمرهٔ خودکار','نمرهٔ تشریحی','حداکثر نمره','وضعیت','مدت پاسخ‌گویی (ثانیه)']];
+ const rows=[['نام دانش‌آموز','کلاس','زمان ثبت','نمرهٔ خودکار','نمرهٔ تشریحی','حداکثر نمره','وضعیت','مدت پاسخ‌گویی (ثانیه)','رخدادهای تمرکز مرورگر']];
  for(const item of items){
   const status=item.status==='needs_review'?'نیازمند تصحیح':item.status==='graded'?'تصحیح‌شده':'در حال انجام';
-  rows.push([item.student_name,item.class_name,item.submitted_at?new Date(item.submitted_at).toLocaleString('fa-IR'):'',item.auto_score,item.manual_score,item.max_score,status,item.elapsed_seconds]);
+  rows.push([item.student_name,item.class_name,item.submitted_at?new Date(item.submitted_at).toLocaleString('fa-IR'):'',item.auto_score,item.manual_score,item.max_score,status,item.elapsed_seconds,Number(item.integrity_events||0)]);
  }
  const csv='\\uFEFF'+rows.map(row=>row.map(csvCell).join(',')).join('\\r\\n');
  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
@@ -310,6 +314,23 @@ async function openSubmission(id){
   const title=elem('div',{class:'results-heading'});
   title.append(elem('b',{text:'کارنامهٔ '+submission.studentName}),elem('span',{text:submission.className||'بدون نام کلاس'}));box.append(title);
   box.append(elem('p',{class:'muted',text:'زمان پاسخ‌گویی: '+fa(Math.floor(submission.elapsedSeconds/60))+' دقیقه · نمرهٔ خودکار: '+fa(submission.autoScore)+' از '+fa(submission.maxScore)}));
+  const integrityEvents=Array.isArray(submission.integrityEvents)?submission.integrityEvents:[];
+  if(publication?.integrityMonitoring||integrityEvents.length){
+   const report=elem('section',{class:'integrity-events-report'});
+   report.append(elem('b',{text:'گزارش تمرکز مرورگر · '+fa(integrityEvents.length)+' رخداد'}));
+   report.append(elem('p',{class:'muted',text:'این گزارش فقط تغییر وضعیت برگه یا فوکوس پنجره را ثبت می‌کند. جابه‌جایی عادی بین برنامه‌ها نیز ممکن است چنین رخدادی ایجاد کند؛ بنابراین به‌تنهایی اثبات تقلب نیست و باید با شرایط آزمون بررسی شود.'}));
+   if(integrityEvents.length){
+    const list=elem('ol',{class:'integrity-event-list'});
+    for(const event of integrityEvents){
+     const label=event.event_type==='tab_hidden'?'خروج از برگهٔ آزمون':event.event_type==='window_blur'?'از دست‌رفتن فوکوس پنجره':'رخداد مرورگر';
+     const timestamp=Number(event.occurred_at);
+     const time=Number.isFinite(timestamp)?new Date(timestamp).toLocaleString('fa-IR'):'زمان نامشخص';
+     list.append(elem('li',{text:label+' · '+time}));
+    }
+    report.append(list);
+   }else report.append(elem('p',{class:'muted',text:'برای این پاسخ، رخداد تمرکزی ثبت نشده است.'}));
+   box.append(report);
+  }
   const manualScores={};
   let shortCount=0;
   submission.questions.forEach(q=>{
