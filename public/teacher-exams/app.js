@@ -94,6 +94,18 @@ async function saveDraft(){
  const data=await api(savedId?'/'+savedId:'',{exam:draft,revision},savedId?'PUT':'POST');
  savedId=data.id;revision=data.revision;dirty=false;await refreshHistory();return data;
 }
+function toLocalDateTime(value){
+ if(!value)return '';
+ const date=new Date(Number(value));
+ if(!Number.isFinite(date.getTime()))return '';
+ const pad=n=>String(n).padStart(2,'0');
+ return date.getFullYear()+'-'+pad(date.getMonth()+1)+'-'+pad(date.getDate())+'T'+pad(date.getHours())+':'+pad(date.getMinutes());
+}
+function fromLocalDateTime(value){
+ if(!value)return null;
+ const timestamp=new Date(value).getTime();
+ return Number.isFinite(timestamp)?timestamp:NaN;
+}
 function renderPublication(){
  const section=$('online-publish');section.hidden=!draft;
  $('publication-result').hidden=!publication;
@@ -102,12 +114,16 @@ function renderPublication(){
  $('publish-online').disabled=busy||pending||!draft;
  if(publication){
   $('online-duration').value=String(publication.durationMinutes||0);
+  $('online-start').value=toLocalDateTime(publication.startsAt);
+  $('online-end').value=toLocalDateTime(publication.endsAt);
   $('shuffle-questions').checked=!!publication.shuffleQuestions;
   $('shuffle-options').checked=!!publication.shuffleOptions;
   $('show-results').checked=!!publication.showResults;
   $('publication-code').textContent=publication.code;
   $('exam-link').value=location.origin+'/take-exam/?code='+publication.code;
-  $('publication-status').textContent=publication.active?'لینک آزمون فعال است. مدت: '+(publication.durationMinutes?fa(publication.durationMinutes)+' دقیقه':'بدون محدودیت زمانی'):( 'این آزمون بسته شده است؛ برای فعال‌سازی دوباره، انتشار را بزن.');
+  const now=Date.now();
+  const scheduleState=publication.startsAt&&publication.startsAt>now?'شروع در '+new Date(publication.startsAt).toLocaleString('fa-IR')+' برنامه‌ریزی شده است.':publication.endsAt&&publication.endsAt<=now?'مهلت آزمون تمام شده است.':'';
+  $('publication-status').textContent=!publication.active?'این آزمون بسته شده است؛ برای فعال‌سازی دوباره، انتشار را بزن.':scheduleState||('لینک آزمون فعال است. مدت: '+(publication.durationMinutes?fa(publication.durationMinutes)+' دقیقه':'بدون محدودیت زمانی'));
   $('disable-publication').textContent=publication.active?'بستن آزمون':'آزمون بسته است';
  }
 }
@@ -126,6 +142,8 @@ $('publish-online').onclick=async()=>{
   if(!savedId||dirty)await saveDraft();
   const settings={
    durationMinutes:Number($('online-duration').value),
+   startsAt:fromLocalDateTime($('online-start').value),
+   endsAt:fromLocalDateTime($('online-end').value),
    shuffleQuestions:$('shuffle-questions').checked,
    shuffleOptions:$('shuffle-options').checked,
    showResults:$('show-results').checked
