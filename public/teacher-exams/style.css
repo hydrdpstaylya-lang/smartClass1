@@ -119,3 +119,33 @@ dialog::backdrop{background:#142b4866}
 
 .bank-actions{justify-content:flex-start}
 .bank-actions #bank-add-selected{margin-right:auto}
+
+/* Advanced A4 exam studio */
+.design-settings{border:1px solid #e1e9df;border-radius:11px;padding:12px;margin-top:16px;background:#fbfdf9}
+.design-settings summary{display:flex;justify-content:space-between;gap:10px;cursor:pointer;list-style:none;font-size:11px;font-weight:700;color:#46644d}
+.design-settings summary::-webkit-details-marker{display:none}
+.design-settings summary small{display:block;color:#9aa895;font-size:9px;font-weight:400;margin-top:3px}
+.design-settings>p{font-size:9px;color:#879687;margin:10px 0 12px;line-height:1.9}
+.design-check{display:flex;align-items:center;gap:8px;font-size:10px;color:#5e7861;margin:10px 0}
+.design-check input{accent-color:#146550;width:15px;height:15px}
+#document.paper{position:relative;width:min(100%,210mm);min-height:297mm;margin:0 auto 22px;padding:var(--paper-padding,38px 42px);border-radius:2px;font-family:var(--paper-font-family,Vazirmatn,Tahoma,sans-serif);overflow:hidden}
+#document.paper:after{content:"";position:absolute;inset:14px;border:1px solid #8a9b8d;pointer-events:none}
+#document.paper.paper-border-none:after{display:none}
+#document.paper.paper-border-double:after{inset:12px;border:3px double #657c69}
+#document.paper.paper-border-classic:after{inset:10px;border:2px solid #738875;outline:1px solid #c5d0c3;outline-offset:4px}
+.paper-meta-table,.blueprint-table{width:100%;border-collapse:collapse;table-layout:fixed;margin:16px 0;color:#47604d;font-size:9px}
+.paper-meta-table th,.paper-meta-table td,.blueprint-table th,.blueprint-table td{border:1px solid #bdcabe;padding:6px 7px;text-align:right;vertical-align:middle}
+.paper-meta-table th,.blueprint-table th{background:#eff4ed;font-weight:700;white-space:nowrap}
+.paper-meta-table td{color:#78877b}
+.blueprint-table caption{text-align:right;color:#5d765f;font-size:10px;font-weight:700;margin-bottom:6px}
+.blueprint-table th,.blueprint-table td{font-size:9px}
+.blueprint-table th:first-child,.blueprint-table td:first-child,.blueprint-table th:last-child,.blueprint-table td:last-child{text-align:center;width:48px}
+.preview-question-list{display:block}
+.preview-question-list.two-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px}
+.preview-question-list .question{min-width:0;break-inside:avoid}
+.question-skill{display:block;margin:3px 0 8px;color:#7f9481;font-size:9px;line-height:1.7}
+.question .question-editor .field select{min-height:38px}
+.paper-heading{position:relative}
+.paper-meta-table,.blueprint-table,.paper-heading,.question{position:relative;z-index:1}
+@media(max-width:800px){#document.paper{min-height:0;padding:25px 20px}.preview-question-list.two-columns{grid-template-columns:1fr}.paper-meta-table{font-size:8px}.paper-meta-table th,.paper-meta-table td{padding:4px 3px}}
+@media print{#document.paper:after{position:fixed;inset:4mm}.preview-question-list.two-columns{grid-template-columns:repeat(2,minmax(0,1fr))}}
