@@ -50,3 +50,19 @@ export function aiProvider(env={}){
  }
  return{id,label:p.label,apiKey,model,style,endpoint,error,configured:!error}
 }
+
+
+// Return only providers whose credentials and model configuration are valid.
+// Never expose credentials to the browser.
+export function availableAIProviders(env={}) {
+ const ids=['cloudflare','anthropic','openai','gapgpt','avalai','groq','openrouter'];
+ return ids.map(id=>aiProvider({...env,AI_PROVIDER:id}))
+  .filter(p=>p.configured)
+  .map(p=>({
+   id:p.id,
+   label:p.label,
+   model:p.model,
+   name:p.id==='cloudflare'?'Qwen 3.8 27B':p.id==='anthropic'?'Claude':p.id==='openai'?'OpenAI':p.id==='openrouter'?'OpenRouter':p.label,
+   supportsFiles:['cloudflare','anthropic','openai'].includes(p.id)||(p.id==='avalai'&&p.style==='responses')
+  }));
+}
