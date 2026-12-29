@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id),fa=n=>Number(n).toLocaleString('fa-IR');
 const form=$('config'),grades=['اول','دوم','سوم','چهارم','پنجم','ششم','هفتم','هشتم','نهم'];
 const cognitiveLabels={remember:'یادآوری',understand:'درک و فهم',apply:'کاربرد',analyze:'تحلیل',evaluate:'ارزشیابی',create:'تفکر خلاق'};
 const typeLabels={choice:'چهارگزینه‌ای',short:'پاسخ تشریحی',boolean:'درست / نادرست',fill:'جای خالی'};
-let user=null,draft=null,savedId=null,revision=0,dirty=false,editing=false,showAnswers=false,busy=false,pending=false,controller=null,exams=[],publication=null,bankQuestions=[];
+let user=null,draft=null,savedId=null,revision=0,dirty=false,editing=false,showAnswers=false,busy=false,pending=false,controller=null,exams=[],publication=null,bankQuestions=[],resultsRefreshTimer=null;
 const bankSelected=new Set();
 const elem=(tag,options={})=>{const node=document.createElement(tag);for(const [key,value]of Object.entries(options))if(key==='text')node.textContent=value;else if(key==='class')node.className=value;else node[key]=value;return node;};
 function notify(text,error=false){$('message').textContent=text;$('message').classList.toggle('error',error);$('message').hidden=!text;}
@@ -87,7 +87,7 @@ form.addEventListener('submit',async event=>{
 });
 $('cancel').onclick=()=>controller?.abort();
 $('edit').onclick=()=>{editing=!editing;render();};
-$('new-exam').onclick=()=>{if(!mayReplace())return;draft=null;savedId=null;revision=0;publication=null;dirty=false;editing=false;showAnswers=false;notify('');renderPublication();render();form.elements.namedItem('topic').focus();};
+$('new-exam').onclick=()=>{if(!mayReplace())return;if(resultsRefreshTimer){clearInterval(resultsRefreshTimer);resultsRefreshTimer=null;}draft=null;savedId=null;revision=0;publication=null;dirty=false;editing=false;showAnswers=false;notify('');renderPublication();render();form.elements.namedItem('topic').focus();};
 form.elements.namedItem('reference').addEventListener('input',event=>$('source-count').textContent=fa(event.target.value.length)+' / ۶۰۰۰');
 async function refreshHistory(){const result=await api();if(user&&result.user.id!==user.id){lock('حساب کاربری عوض شده است؛ آزمون‌ساز را دوباره باز کن.');throw Error('حساب کاربری تغییر کرده است.');}user=result.user;exams=result.exams;$('saved-count').textContent=fa(result.total);return result;}
 function historyMessage(text){let node=$('history-message');if(!node){node=elem('p',{id:'history-message',class:'message error'});$('history-list').before(node);}node.textContent=text;node.hidden=!text;}
@@ -202,9 +202,11 @@ function renderResults(items,active=[],analysis=[]){
  const box=$('exam-results');box.replaceChildren();box.hidden=false;
  const heading=elem('div',{class:'results-heading'});
  heading.append(elem('b',{text:'پاسخ‌های ثبت‌شده'}),elem('span',{text:fa(items.length)+' پاسخ'}));
+ const refreshButton=elem('button',{class:'button small',type:'button',text:'به‌روزرسانی وضعیت'});
+ refreshButton.onclick=()=>void loadResults().catch(error=>notify(error.message,true));
  const exportButton=elem('button',{class:'button small',type:'button',text:'دریافت گزارش CSV'});
  exportButton.disabled=!items.length;exportButton.onclick=()=>downloadResultsCsv(items);
- heading.append(exportButton);box.append(heading);
+ heading.append(refreshButton,exportButton);box.append(heading);
  const graded=items.filter(item=>item.status==='graded');
  const pendingReview=items.filter(item=>item.status==='needs_review').length;
  const average=graded.length?graded.reduce((sum,item)=>sum+(Number(item.auto_score||0)+Number(item.manual_score||0))/Math.max(1,Number(item.max_score||0))*100,0)/graded.length:null;
@@ -215,7 +217,7 @@ function renderResults(items,active=[],analysis=[]){
  box.append(metrics);
  const live=elem('section',{class:'live-roster'});
  const liveHeading=elem('div',{class:'results-heading'});
- liveHeading.append(elem('b',{text:'آزمون‌دهندگان در حال اجرا'}),elem('span',{text:fa(active.length)+' نفر'}));
+ liveHeading.append(elem('b',{text:'جلسه‌های شروع‌شده و هنوز ثبت‌نشده'}),elem('span',{text:fa(active.length)+' نفر'}));
  live.append(liveHeading);
  live.append(elem('p',{class:'muted monitoring-disclaimer',text:'گزارش رویدادهای فنی مانند پنهان‌شدن برگه یا قطع‌و‌وصل اینترنت صرفاً برای بررسی معلم است و به‌تنهایی اثبات تقلب نیست.'}));
  if(!active.length)live.append(elem('p',{class:'muted',text:'در حال حاضر آزمون‌دهندهٔ فعالی ثبت نشده است.'}));
@@ -259,10 +261,11 @@ function csvCell(value){
  const text=String(value??'');return '"'+text.replace(/"/g,'""')+'"';
 }
 function downloadResultsCsv(items){
- const rows=[['نام دانش‌آموز','کلاس','زمان ثبت','نمرهٔ خودکار','نمرهٔ تشریحی','حداکثر نمره','وضعیت','مدت پاسخ‌گویی (ثانیه)']];
+ const rows=[['نام دانش‌آموز','کلاس','زمان ثبت','نمرهٔ خودکار','نمرهٔ تشریحی','حداکثر نمره','وضعیت','مدت پاسخ‌گویی (ثانیه)','تغییر وضعیت برگه','قطع اتصال','بازگشت اتصال']];
  for(const item of items){
   const status=item.status==='needs_review'?'نیازمند تصحیح':item.status==='graded'?'تصحیح‌شده':'در حال انجام';
-  rows.push([item.student_name,item.class_name,item.submitted_at?new Date(item.submitted_at).toLocaleString('fa-IR'):'',item.auto_score,item.manual_score,item.max_score,status,item.elapsed_seconds]);
+  const activity=item.activity||{};
+  rows.push([item.student_name,item.class_name,item.submitted_at?new Date(item.submitted_at).toLocaleString('fa-IR'):'',item.auto_score,item.manual_score,item.max_score,status,item.elapsed_seconds,activity.visibilityHidden||0,activity.offline||0,activity.online||0]);
  }
  const csv='\\uFEFF'+rows.map(row=>row.map(csvCell).join(',')).join('\\r\\n');
  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
@@ -346,7 +349,15 @@ async function openSubmission(id){
 $('results-open').onclick=async()=>{
  if(!savedId||!publication||pending)return;
  pending=true;updateControls();
- try{await loadResults();}catch(error){notify(error.message,true);}
+ try{
+  await loadResults();
+  if(resultsRefreshTimer)clearInterval(resultsRefreshTimer);
+  resultsRefreshTimer=setInterval(()=>{
+   if(!pending&&savedId&&publication&&!$('exam-results').hidden&&$('result-detail').hidden){
+    void loadResults().catch(error=>notify(error.message,true));
+   }
+  },15000);
+ }catch(error){notify(error.message,true);}
  finally{pending=false;updateControls();}
 };
 
