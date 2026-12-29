@@ -1,7 +1,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
-import {ArrowUp,BookOpen,Bot,ChevronLeft,Copy,MessageSquarePlus,Moon,Search,Send,Sparkles,Sun,Trash2,Wifi,WifiOff,X} from 'lucide-react'
+import {ArrowUp,BookOpen,Bot,ChevronLeft,Copy,MessageSquarePlus,Moon,Search,Send,Sparkles,Sun,Trash2,Wifi,WifiOff,X,Volume2,Play} from 'lucide-react'
 import {questions,lessons,subjects,normalise,fa,type Question} from '../data/curriculum'
-import {askAI,useAIStatus,type AIMessage} from '../components/api'
+import {askAI,useAIStatus,getAIModels,synthesizeSpeech,type AIMessage,type AIModelOption} from '../components/api'
 import {useAccount} from '../state/account'
 
 type RaivaMessage={id:string;role:'user'|'assistant';content:string;sources:string[];at:number}
@@ -55,6 +55,11 @@ export default function Raiva(){
  const [busy,setBusy]=useState(false)
  const [error,setError]=useState('')
  const [copied,setCopied]=useState('')
+ const [aiModels,setAiModels]=useState<AIModelOption[]>([])
+ const [selectedModel,setSelectedModel]=useState('')
+ const [voice,setVoice]=useState<'dilara'|'farid'>('dilara')
+ const [speaking,setSpeaking]=useState('')
+ const audioRef=useRef<HTMLAudioElement|null>(null)
  const endRef=useRef<HTMLDivElement>(null)
  const inputRef=useRef<HTMLTextAreaElement>(null)
  const abortRef=useRef<AbortController|null>(null)
@@ -64,6 +69,8 @@ export default function Raiva(){
  const subjectsList=Object.keys(subjects) as Exclude<Filter,'all'>[]
 
  useEffect(()=>{try{localStorage.setItem(STORAGE_KEY,JSON.stringify(workspace))}catch{}},[workspace])
+ useEffect(()=>{const ac=new AbortController();getAIModels(ac.signal).then(data=>{setAiModels(data.models);setSelectedModel(current=>current||data.active||data.models[0]?.key||'')}).catch(()=>{});return()=>ac.abort()},[])
+ useEffect(()=>()=>{audioRef.current?.pause()},[]) 
  useEffect(()=>{endRef.current?.scrollIntoView({block:'end',behavior:'smooth'})},[messages,busy,view])
  useEffect(()=>()=>abortRef.current?.abort(),[])
 
@@ -109,7 +116,7 @@ export default function Raiva(){
    if(status.ready){
     const history:AIMessage[]=nextMessages.slice(-10).map(m=>({role:m.role,content:m.content}))
     if(history.length)history[history.length-1]={role:'user',content:content+context+'\n\nبا فارسی ساده راهنمایی کن. از پاسخ‌گویی مستقیم و طولانی پرهیز کن و در پایان یک پرسش کوتاه برای فکر کردن بپرس.'}
-    answer=await askAI(history,'tutor',undefined,abortRef.current.signal)
+    const choice=aiModels.find(m=>m.key===selectedModel)\n    answer=await askAI(history,'tutor',undefined,abortRef.current.signal,choice?.provider,choice?.model)
    }else answer=localReply(matches)
    const assistant:RaivaMessage={id:newId(),role:'assistant',content:answer,sources,at:Date.now()}
    patchThread(threadId,t=>({...t,updated:Date.now(),messages:[...t.messages,assistant]}))
@@ -124,7 +131,7 @@ export default function Raiva(){
    }
   }finally{setBusy(false);abortRef.current=null}
  }
- const copy=async(message:RaivaMessage)=>{
+ const speak=async(message:RaivaMessage)=>{\n  try{setSpeaking(message.id);audioRef.current?.pause();const blob=await synthesizeSpeech(message.content,voice);const url=URL.createObjectURL(blob);const audio=new Audio(url);audioRef.current=audio;audio.onended=()=>{URL.revokeObjectURL(url);setSpeaking('')};audio.onerror=()=>{URL.revokeObjectURL(url);setSpeaking('')};await audio.play()}catch(e){setError((e as Error).message||'صدای فارسی آنلاین در دسترس نیست.');setSpeaking('')}\n }\n const copy=async(message:RaivaMessage)=>{
   try{await navigator.clipboard.writeText(message.content);setCopied(message.id);window.setTimeout(()=>setCopied(''),1800)}
   catch{setError('کپی خودکار در این مرورگر در دسترس نیست.')}
  }
@@ -148,11 +155,11 @@ export default function Raiva(){
     {view==='chat'?<>
      <section className="raiva-messages" aria-live="polite">
       {!messages.length&&<div className="raiva-welcome"><span className="raiva-welcome-orb"><Sparkles size={32}/></span><span className="raiva-kicker">YOUR LEARNING COMPANION</span><h3>سلام! من رایوا هستم.</h3><p>می‌توانم از بانک سؤال‌های SmartClass تمرین مرتبط پیدا کنم و درس را با مثال ساده توضیح بدهم.</p><div className="raiva-prompts">{quickPrompts.map(q=><button key={q} onClick={()=>setPrompt(q)}>{q}<ArrowUp size={14}/></button>)}</div></div>}
-      {messages.map(m=><article className={m.role==='user'?'raiva-message user':'raiva-message assistant'} key={m.id}><span className="raiva-message-icon">{m.role==='assistant'?<Bot size={18}/>:<span>{(account.user?.name||'شما').slice(0,1)}</span>}</span><div className="raiva-message-body"><div className="raiva-message-meta"><b>{m.role==='assistant'?'رایوا':account.user?.name||'شما'}</b><time>{new Date(m.at).toLocaleTimeString('fa-IR',{hour:'2-digit',minute:'2-digit'})}</time></div><p dir="auto">{m.content}</p>{m.sources.length>0&&<div className="raiva-sources"><span>منابع مرتبط از بانک:</span>{m.sources.map((s,i)=><span className="raiva-source" key={i}>{s}</span>)}</div>}{m.role==='assistant'&&<div className="raiva-message-actions"><button onClick={()=>void copy(m)}><Copy size={14}/>{copied===m.id?'کپی شد':'کپی پاسخ'}</button></div>}</div></article>)}
+      {messages.map(m=><article className={m.role==='user'?'raiva-message user':'raiva-message assistant'} key={m.id}><span className="raiva-message-icon">{m.role==='assistant'?<Bot size={18}/>:<span>{(account.user?.name||'شما').slice(0,1)}</span>}</span><div className="raiva-message-body"><div className="raiva-message-meta"><b>{m.role==='assistant'?'رایوا':account.user?.name||'شما'}</b><time>{new Date(m.at).toLocaleTimeString('fa-IR',{hour:'2-digit',minute:'2-digit'})}</time></div><p dir="auto">{m.content}</p>{m.sources.length>0&&<div className="raiva-sources"><span>منابع مرتبط از بانک:</span>{m.sources.map((s,i)=><span className="raiva-source" key={i}>{s}</span>)}</div>}{m.role==='assistant'&&<div className="raiva-message-actions"><button onClick={()=>void speak(m)} disabled={speaking===m.id}><Volume2 size={14}/>{speaking===m.id?'در حال پخش':'پخش صوتی'}</button><button onClick={()=>void copy(m)}><Copy size={14}/>{copied===m.id?'کپی شد':'کپی پاسخ'}</button></div>}</div></article>)}
       {busy&&<div className="raiva-thinking"><span/><span/><span/>رایوا در حال بررسی سؤال و بانک دانش است…</div>}
       <div ref={endRef}/>
      </section>
-     <form className="raiva-composer" onSubmit={e=>{e.preventDefault();void send()}}><textarea ref={inputRef} value={prompt} onChange={e=>setPrompt(e.target.value)} maxLength={3000} placeholder="سؤال درسی‌ات را اینجا بنویس…" aria-label="پیام به رایوا" onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send()}}}/><div className="raiva-composer-bottom"><span>پاسخ‌ها از بانک سؤال و سرویس هوش مصنوعی پیکربندی‌شده کمک می‌گیرند.</span><div>{busy?<button type="button" className="raiva-send" onClick={()=>abortRef.current?.abort()}><X size={17}/>توقف</button>:<button type="submit" className="raiva-send" disabled={!prompt.trim()}><Send size={17}/>ارسال</button>}</div></div></form>
+     <form className="raiva-composer" onSubmit={e=>{e.preventDefault();void send()}}><textarea ref={inputRef} value={prompt} onChange={e=>setPrompt(e.target.value)} maxLength={3000} placeholder="سؤال درسی‌ات را اینجا بنویس…" aria-label="پیام به رایوا" onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send()}}}/><div className="raiva-composer-bottom"><div className="raiva-model-controls"><label><span>مدل هوش مصنوعی</span><select aria-label="انتخاب مدل هوش مصنوعی" value={selectedModel} onChange={e=>setSelectedModel(e.target.value)} disabled={!aiModels.length||busy}>{aiModels.length?aiModels.map(m=><option key={m.key} value={m.key}>{m.name} · {m.label}</option>):<option value="">مدل فعال سرور</option>}</select></label><label><span>صدای رایوا</span><select aria-label="انتخاب صدای رایوا" value={voice} onChange={e=>setVoice(e.target.value as 'dilara'|'farid')}><option value="dilara">Dilara · زن</option><option value="farid">Farid · مرد</option></select></label></div><div>{busy?<button type="button" className="raiva-send" onClick={()=>abortRef.current?.abort()}><X size={17}/>توقف</button>:<button type="submit" className="raiva-send" disabled={!prompt.trim()}><Send size={17}/>ارسال</button>}</div></div></form>
      {error&&<p className="raiva-error" role="status">{error}</p>}
     </>:<section className="raiva-bank-view">
      <div className="raiva-bank-tools"><label><Search size={18}/><input value={bankSearch} onChange={e=>setBankSearch(e.target.value)} placeholder="جست‌وجوی صورت سؤال، درس یا موضوع…"/></label><select value={filter} onChange={e=>setFilter(e.target.value as Filter)}><option value="all">همهٔ درس‌ها</option>{subjectsList.map(s=><option key={s} value={s}>{subjectName(s)}</option>)}</select></div>
