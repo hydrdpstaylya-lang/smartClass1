@@ -90,7 +90,7 @@ revoke all on public.sc_exam_recordings from public,anon,authenticated;
 grant all on public.sc_exam_recordings to service_role;
 -- The private bucket is accessed only through server-issued, short-lived signed URLs.
 insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
-values('exam-recordings','exam-recordings',false,100000000,array['video/webm','video/mp4','video/quicktime'])
+values('exam-recordings','exam-recordings',false,5242880,array['video/webm','video/mp4','video/quicktime'])
 on conflict(id) do update set public=false,file_size_limit=excluded.file_size_limit,allowed_mime_types=excluded.allowed_mime_types;
 alter table public.sc_exam_publications add column if not exists exam_body jsonb;
 update public.sc_exam_publications p set exam_body=e.body from public.sc_teacher_exams e where e.id=p.exam_id and p.exam_body is null;
