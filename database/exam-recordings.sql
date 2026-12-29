@@ -25,4 +25,4 @@ revoke all on public.sc_exam_recordings from public,anon,authenticated;
 grant all on public.sc_exam_recordings to service_role;
 insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
 values('exam-recordings','exam-recordings',false,104857600,array['video/webm','video/mp4','video/quicktime'])
-on conflict(id) do update set public=false,file_size_limit=104857600,allowed_mime_types=excluded.allowed_mime_types;
+on conflict(id) do update set public=false,file_size_limit=5242880,allowed_mime_types=excluded.allowed_mime_types;
