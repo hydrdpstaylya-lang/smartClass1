@@ -5,6 +5,21 @@ import http from 'node:http';
 import {createMock,installMock} from './helpers/mock-supabase.mjs';
 
 const mock=createMock();const restore=installMock(mock);
+const baseFetch=globalThis.fetch, dailyRequests=[];
+const previousDailyKey=process.env.DAILY_API_KEY;
+process.env.DAILY_API_KEY='unit-test-daily-key';
+globalThis.fetch=async(input,init={})=>{
+  const url=typeof input==='string'?input:input.url;
+  if(String(url).startsWith('https://api.daily.co/v1')){
+    const parsed=new URL(url),path=parsed.pathname.replace('/v1','');
+    const body=init.body?JSON.parse(init.body):null;
+    dailyRequests.push({path,method:init.method||'GET',body});
+    const data=path==='/rooms'&&init.method==='POST'?{name:body.name,url:'https://test.daily.co/'+body.name}
+      :path==='/meeting-tokens'&&init.method==='POST'?{token:'test-daily-token'}:{data:[]};
+    return new Response(JSON.stringify(data),{status:200,headers:{'content-type':'application/json'}});
+  }
+  return baseFetch(input,init);
+};
 const {default:handler}=await import('../server-vercel/handler.mjs');
 const T=mock.user('خانم صادقی','teacher','sadeghi'),S=mock.user('ایلیا','student','ilya'),S2=mock.user('نورا','student','noura'),X=mock.user('غریبه','student','stranger');
 const cookie=Object.fromEntries([T,S,S2,X].map(u=>[u.id,'sc_session='+mock.session(u.id)]));
@@ -13,7 +28,7 @@ before(async()=>{
   server=http.createServer((req,res)=>{const u=new URL(req.url,'http://x');req.url='/api/index?route='+encodeURIComponent(u.pathname.slice(5))+(u.search?'&'+u.search.slice(1):'');handler(req,res)});
   await new Promise(r=>server.listen(0,r));base='http://127.0.0.1:'+server.address().port;
 });
-after(()=>{server.close();restore()});
+after(()=>{server.close();globalThis.fetch=baseFetch;restore();if(previousDailyKey===undefined)delete process.env.DAILY_API_KEY;else process.env.DAILY_API_KEY=previousDailyKey;});
 async function call(user,path,body){
   const r=await fetch(base+'/api/chat'+path,{method:body?'POST':'GET',headers:{cookie:user?cookie[user.id]:'',...(body?{'content-type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
   return {status:r.status,data:await r.json()};
@@ -100,4 +115,30 @@ test('signed uploads are scoped to chat members', async()=>{
   const mine=await call(S2,'/file?key='+encodeURIComponent(up.data.key));assert.equal(mine.status,200);
   const theirs=await call(X,'/file?key='+encodeURIComponent(up.data.key));assert.equal(theirs.status,403);
   const deny=await call(X,'/upload',{chat:'math-7',name:'a',mime:'x',size:1});assert.ok(deny.status>=400);
+});
+
+
+test('teacher-only live rooms and two-way audio in assigned breakouts', async()=>{
+  const studentStart=await call(S,'/call',{action:'start',chat:'math-7'});
+  assert.equal(studentStart.status,403,'students cannot start a live class');
+  const started=await call(T,'/call',{action:'start',chat:'math-7'});
+  assert.equal(started.status,200,JSON.stringify(started.data));
+  const mainJoin=await call(S,'/call',{action:'join',chat:'math-7'});
+  assert.equal(mainJoin.status,200,JSON.stringify(mainJoin.data));
+  const mainToken=dailyRequests.filter(x=>x.path==='/meeting-tokens').at(-1);
+  assert.deepEqual(mainToken.body.properties.permissions.canSend,['video'],'main-room students start muted');
+
+  const live=mock.T('sc_chat_calls').find(x=>x.chat_id==='math-7');
+  assert.ok(live?.room_name,'live room is registered');
+  const groupId='00000000-0000-4000-8000-000000000001';
+  const groupRoom='sc-group-testroom';
+  mock.seed('sc_voice_breakouts',{id:groupId,chat_id:'math-7',parent_room_name:live.room_name,room_name:groupRoom,
+    room_url:'https://test.daily.co/'+groupRoom,label:'گروه ۱',members:[S.id],created:Date.now(),expires_at:Date.now()+60000,ended_at:null});
+  const joined=await call(S,'/voice?chat=math-7',{chat:'math-7',action:'breakout-join',id:groupId});
+  assert.equal(joined.status,200,JSON.stringify(joined.data));
+  const groupToken=dailyRequests.filter(x=>x.path==='/meeting-tokens').at(-1);
+  assert.deepEqual(groupToken.body.properties.permissions.canSend,['audio','video'],'students can speak inside their own breakout');
+
+  const outsider=await call(X,'/voice?chat=math-7',{chat:'math-7',action:'breakout-join',id:groupId});
+  assert.equal(outsider.status,403,'students outside the group cannot join it');
 });
