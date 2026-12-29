@@ -360,3 +360,8 @@
 @media(prefers-reduced-motion:reduce){.sc-emoji-burst{display:none!important}.sc-motion-ready .wave-mark,.sc-motion-ready .floating-label>span,.sc-motion-ready .subject-symbol,.sc-motion-ready .big-subject,.sc-motion-ready .stat-icon,.sc-motion-ready .stat-spark,.sc-motion-ready .mini-orbit,.sc-motion-ready .brand-mark>svg,.sc-motion-ready .streak svg,.sc-motion-ready .teacher-inline>svg,.sc-motion-ready .explore-strip>div>svg{animation:none!important}}
 .reduce-motion .sc-emoji-burst{display:none!important}
 .reduce-motion .sc-motion-ready .wave-mark,.reduce-motion .sc-motion-ready .floating-label>span,.reduce-motion .sc-motion-ready .subject-symbol,.reduce-motion .sc-motion-ready .big-subject,.reduce-motion .sc-motion-ready .stat-icon,.reduce-motion .sc-motion-ready .stat-spark{animation:none!important}
+
+/* Compact AI model picker beside the composer microphone. */
+.chat-composer .ai-model-picker{width:auto;max-width:210px;min-width:112px;flex:0 1 190px;height:31px;padding:4px 8px;border:1px solid #dce8df;border-radius:8px;background:#f8fbf7;color:#557663;font-size:9px;line-height:1.4;direction:rtl}
+.chat-composer .ai-model-picker:disabled{opacity:.82;cursor:default}
+@media(max-width:560px){.chat-composer .ai-model-picker{max-width:132px;min-width:92px;flex-basis:118px;font-size:8px;padding:4px 5px}}
