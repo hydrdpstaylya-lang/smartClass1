@@ -106,10 +106,11 @@ export function onlineExams(db) {
 
   const loadPublication = (code) => {
     const row = db.prepare(
-      "SELECT p.*, COALESCE(p.exam_body,e.body) AS exam_body, e.title AS exam_title, e.subject AS exam_subject, e.grade AS exam_grade " +
+      "SELECT p.*, e.body AS legacy_exam_body, e.title AS exam_title, e.subject AS exam_subject, e.grade AS exam_grade " +
       "FROM exam_publications p JOIN teacher_exams e ON e.id=p.exam_id WHERE p.code=?"
     ).get(code);
     if (!row) fail(404, 'آزمون با این کد پیدا نشد.');
+    if (!row.exam_body) row.exam_body = row.legacy_exam_body;
     return row;
   };
   const teacherExam = (id, user) => {
@@ -126,7 +127,8 @@ export function onlineExams(db) {
       const user = requireEducator(db, req);
       const [, examId, action, submissionId, gradeAction] = teacherMatch;
       const examRow = teacherExam(examId, user);
-      const existing = db.prepare('SELECT p.*, COALESCE(p.exam_body,e.body) AS exam_body FROM exam_publications p JOIN teacher_exams e ON e.id=p.exam_id WHERE p.exam_id=? AND p.owner=?').get(examId, user.id);
+      const existingRow = db.prepare('SELECT p.*, e.body AS legacy_exam_body FROM exam_publications p JOIN teacher_exams e ON e.id=p.exam_id WHERE p.exam_id=? AND p.owner=?').get(examId, user.id);
+      const existing = existingRow ? {...existingRow, exam_body: existingRow.exam_body || existingRow.legacy_exam_body} : null;
 
       if (action === 'publish' && req.method === 'POST') {
         const body = await readJSON(req, 8000);
