@@ -203,7 +203,7 @@ export function onlineExams(db) {
         ).all(existing.id);
         const answerRows = db.prepare("SELECT answers FROM exam_submissions WHERE publication_id=? AND status<>'in_progress' ORDER BY submitted_at DESC LIMIT 300").all(existing.id);
         const exam = JSON.parse(existing.exam_body || examRow.body);
-        const analysis = exam.questions.map((question,index) => {
+        const analysis = answerRows.length ? exam.questions.map((question,index) => {
           let answered=0,correct=0;
           for(const row of answerRows){
             const answers=JSON.parse(row.answers||'{}');
@@ -219,7 +219,7 @@ export function onlineExams(db) {
           }
           return {index,prompt:question.prompt,type:question.type,skill:question.skill||'',submitted:answerRows.length,answered,correct,
             accuracy:question.type==='short'?null:Math.round(correct/Math.max(1,answerRows.length)*100)};
-        });
+        }) : [];
         return done({results: rows, total: rows.length, active, analysis});
       }
       if (action === 'results' && req.method === 'GET' && submissionId && !gradeAction) {
