@@ -123,13 +123,14 @@ export function teacherExams(db){
    if(!Number.isInteger(body.grade)||body.grade<1||body.grade>9)fail(400,'پایهٔ بانک سؤال معتبر نیست.');
    const topic=text(body.topic??'',0,300,'موضوع');
    if(!Array.isArray(body.questions)||body.questions.length<1||body.questions.length>50)fail(400,'در هر بار می‌توان ۱ تا ۵۰ سؤال ذخیره کرد.');
-   const tags=JSON.stringify(bankTags(body.tags)),now=Date.now();let inserted=0,duplicates=0;
+   const now=Date.now();let inserted=0,duplicates=0;
    const find=db.prepare('SELECT id FROM exam_question_bank WHERE owner=? AND prompt_key=?');
    const insert=db.prepare('INSERT INTO exam_question_bank(id,owner,subject,grade,topic,prompt_key,question,tags,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)');
    db.exec('BEGIN IMMEDIATE');
    try{
     for(const raw of body.questions){
-     const question=bankQuestion(raw),key=bankKey(question.prompt);
+     const question=bankQuestion(raw?.question??raw),key=bankKey(question.prompt);
+     const tags=JSON.stringify(bankTags(raw?.tags??body.tags));
      if(find.get(user.id,key)){duplicates++;continue;}
      insert.run(randomUUID(),user.id,body.subject,body.grade,topic,key,JSON.stringify(question),tags,now,now);inserted++;
     }
