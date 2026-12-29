@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react'
 import {ClipboardList,RefreshCw,Sparkles,Save,Trash2,Eye,Plus,Printer,CheckCircle2,AlertCircle} from 'lucide-react'
 import {PageTitle} from '../components/UI'
 import {useAccount} from '../state/account'
+import {getAIModels,useAIStatus,type AIModelOption} from '../components/api'
 
 type Kind='choice'|'short'|'mixed'
 type Difficulty='easy'|'medium'|'hard'
@@ -22,7 +23,10 @@ async function request<T>(url:string,options:RequestInit={}):Promise<T>{
  return data as T
 }
 export default function TeacherExams(){
- const account=useAccount()
+ const account=useAccount(),aiStatus=useAIStatus()
+ const [models,setModels]=useState<AIModelOption[]>([])
+ const [selectedModel,setSelectedModel]=useState('')
+ const [modelsLoading,setModelsLoading]=useState(true)
  const [spec,setSpec]=useState<Spec>(initialSpec)
  const [exam,setExam]=useState<Exam|null>(null)
  const [saved,setSaved]=useState<SavedExam[]>([])
@@ -33,6 +37,7 @@ export default function TeacherExams(){
  const [error,setError]=useState('')
  const [message,setMessage]=useState('')
  const [provider,setProvider]=useState('')
+ useEffect(()=>{const ac=new AbortController();getAIModels(ac.signal).then(data=>{setModels(data.models);setSelectedModel(current=>current&&data.models.some(m=>m.key===current)?current:data.active||data.models[0]?.key||'')}).catch(e=>setError((e as Error).message||'فهرست مدل‌های هوش مصنوعی دریافت نشد.')).finally(()=>setModelsLoading(false));return()=>ac.abort()},[])
  async function loadList(){
   setLoading(true)
   try{const data=await request<{exams:SavedExam[]}>('/api/teacher-exams');setSaved(data.exams||[])}
@@ -44,7 +49,9 @@ export default function TeacherExams(){
  const generate=async()=>{
   setBusy(true);setError('');setMessage('');setExam(null);setProvider('')
   try{
-   const data=await request<{exam:Exam;model:string;provider:string}>('/api/teacher-exams/generate',{method:'POST',body:JSON.stringify(spec)})
+   const choice=models.find(m=>m.key===selectedModel)
+   if(!aiStatus.ready||!choice)throw new Error('اتصال هوش مصنوعی یا مدل انتخاب‌شده روی سرور فعال نیست. ابتدا تنظیمات سرور را بررسی کن.')
+   const data=await request<{exam:Exam;model:string;provider:string}>('/api/teacher-exams/generate',{method:'POST',body:JSON.stringify({...spec,provider:choice.provider,model:choice.model})})
    setExam(data.exam);setSelectedId(null);setRevision(0);setProvider(data.provider||data.model||'')
    setMessage('آزمون ساخته شد. سؤال‌ها و پاسخ‌نامه را بررسی کن؛ سپس آن را ذخیره کن.')
   }catch(e){setError((e as Error).message)}
@@ -90,6 +97,7 @@ export default function TeacherExams(){
    <section className="panel exam-builder-panel">
     <div className="section-title"><div><h2><Sparkles size={18}/>طراحی آزمون تازه</h2><p>تنظیمات آزمون را وارد کن تا سؤال‌ها ساخته شوند.</p></div><span className="tag">ویژهٔ معلم و مدیر</span></div>
     <div className="exam-form-grid">
+     <label className="field">مدل هوش مصنوعی<select value={selectedModel} onChange={e=>setSelectedModel(e.target.value)} disabled={modelsLoading||busy||!models.length}>{models.length?models.map(m=><option key={m.key} value={m.key}>{m.name} · {m.label}</option>):<option value="">مدلی روی سرور فعال نیست</option>}</select></label>
      <label className="field">عنوان آزمون<input value={spec.title} maxLength={120} onChange={e=>setField('title',e.target.value)}/></label>
      <label className="field">موضوع یا فصل<input value={spec.topic} maxLength={300} onChange={e=>setField('topic',e.target.value)} placeholder="مثلاً فصل اندازه‌گیری"/></label>
      <label className="field">درس<select value={spec.subject} onChange={e=>setField('subject',e.target.value)}>{subjects.map(s=><option key={s}>{s}</option>)}</select></label>
@@ -99,8 +107,8 @@ export default function TeacherExams(){
      <label className="field">سطح دشواری<select value={spec.difficulty} onChange={e=>setField('difficulty',e.target.value as Difficulty)}><option value="easy">آسان</option><option value="medium">متوسط</option><option value="hard">دشوار</option></select></label>
      <label className="field exam-reference-field">متن درس یا منبع (اختیاری)<textarea value={spec.reference} maxLength={6000} rows={4} placeholder="برای ساخت سؤال دقیق‌تر، بخش موردنظر کتاب یا جزوه را اینجا وارد کن." onChange={e=>setField('reference',e.target.value)}/></label>
     </div>
-    <div className="button-row exam-main-actions"><button className="primary" disabled={busy||!spec.title.trim()||!spec.topic.trim()} onClick={()=>void generate()}><Sparkles size={17}/>{busy?'در حال آماده‌سازی…':'ساخت سؤال‌ها'}</button><button className="secondary" disabled={busy} onClick={()=>{setSpec(initialSpec);setExam(null);setSelectedId(null);setRevision(0);setMessage('فرم برای آزمون تازه آماده شد.');setError('')}}><Plus size={16}/>آزمون تازه</button></div>
-    <p className="microcopy">سؤال‌های تولیدشده را پیش از استفاده بررسی کن. متن منبع فقط برای ساخت آزمون به سرویس هوش مصنوعی پیکربندی‌شده ارسال می‌شود.</p>
+    <div className="button-row exam-main-actions"><button className="primary" disabled={busy||modelsLoading||!aiStatus.ready||!models.some(m=>m.key===selectedModel)||!spec.title.trim()||!spec.topic.trim()} onClick={()=>void generate()}><Sparkles size={17}/>{busy?'در حال آماده‌سازی…':'ساخت سؤال‌ها'}</button><button className="secondary" disabled={busy} onClick={()=>{setSpec(initialSpec);setExam(null);setSelectedId(null);setRevision(0);setMessage('فرم برای آزمون تازه آماده شد.');setError('')}}><Plus size={16}/>آزمون تازه</button></div>
+    <p className="microcopy">{!aiStatus.ready?'اتصال هوش مصنوعی روی سرور فعال نیست؛ ساخت آزمون آنلاین تا زمان تنظیم کلید سرویس غیرفعال است.':modelsLoading?'در حال دریافت فهرست مدل‌های مجاز سرور…':!models.length?'هیچ مدل پیکربندی‌شده‌ای برای ساخت آزمون پیدا نشد.':'مدل انتخاب‌شده برای تولید همین آزمون استفاده می‌شود.'} سؤال‌های تولیدشده را پیش از استفاده بررسی کن. متن منبع فقط برای ساخت آزمون به سرویس هوش مصنوعی پیکربندی‌شده ارسال می‌شود.</p>
    </section>
    <aside className="panel exam-saved-panel">
     <div className="section-title"><div><h2>آزمون‌های ذخیره‌شده</h2><p>آزمون‌های ساخته‌شده با همین حساب</p></div><span className="tag">{saved.length} مورد</span></div>

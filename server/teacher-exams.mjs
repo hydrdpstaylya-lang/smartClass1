@@ -62,8 +62,14 @@ export function validateExam(value){
 export function parseExam(answer,spec){
  try{
   if(typeof answer!=='string'||answer.length>100000)throw Error('size');
-  const raw=answer.trim().replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/i,'$1');
-  const data=JSON.parse(raw);
+  let raw=answer.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'').trim();
+  let data;
+  try{data=JSON.parse(raw)}catch{
+   // Some models wrap valid JSON in a short sentence. Extract the outer object.
+   const first=raw.indexOf('{'),last=raw.lastIndexOf('}');
+   if(first<0||last<=first)throw Error('json');
+   data=JSON.parse(raw.slice(first,last+1));
+  }
   return validateExam({...spec,questions:data?.questions});
  }catch{
   fail(502,'مدل آزمون کامل و قابل‌خواندن نداد. با تعداد سؤال کمتر دوباره امتحان کن؛ آزمون قبلی حفظ شده است.');
