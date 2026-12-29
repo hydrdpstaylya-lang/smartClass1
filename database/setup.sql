@@ -43,7 +43,7 @@ create table if not exists public.sc_exam_publications(
  duration_minutes integer not null default 0 check (duration_minutes between 0 and 180),
  shuffle_questions boolean not null default false, shuffle_options boolean not null default false,
  show_results boolean not null default true, start_at bigint, end_at bigint, exam_body jsonb,
- integrity_monitoring boolean not null default false,
+ integrity_monitoring boolean not null default false, screen_recording_enabled boolean not null default false,
  active boolean not null default true, created bigint not null, updated bigint not null,
  check (start_at is null or end_at is null or end_at > start_at)
 );
