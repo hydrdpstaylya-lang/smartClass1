@@ -1,7 +1,8 @@
 import {printDocument,exportText} from './print.js';
 const $=id=>document.getElementById(id),fa=n=>Number(n).toLocaleString('fa-IR');
 const form=$('config'),grades=['اول','دوم','سوم','چهارم','پنجم','ششم','هفتم','هشتم','نهم'];
-let user=null,draft=null,savedId=null,revision=0,dirty=false,editing=false,showAnswers=false,busy=false,pending=false,controller=null,exams=[],publication=null;
+let user=null,draft=null,savedId=null,revision=0,dirty=false,editing=false,showAnswers=false,busy=false,pending=false,controller=null,exams=[],publication=null,bankQuestions=[];
+const bankSelected=new Set();
 const elem=(tag,options={})=>{const node=document.createElement(tag);for(const [key,value]of Object.entries(options))if(key==='text')node.textContent=value;else if(key==='class')node.className=value;else node[key]=value;return node;};
 function notify(text,error=false){$('message').textContent=text;$('message').classList.toggle('error',error);$('message').hidden=!text;}
 function lock(message){
@@ -19,6 +20,9 @@ function updateControls(){
  $('results-open').disabled=busy||pending||!savedId||!publication;
  $('disable-publication').disabled=busy||pending||!savedId||!publication||!publication.active;
  $('new-exam').disabled=busy||pending||!draft;$('history-open').disabled=busy||pending||!user;$('generate').disabled=busy||pending||!user;
+ $('bank-open').disabled=busy||pending||!user;
+ $('bank-save-current').disabled=busy||pending||!draft;
+ $('bank-add-selected').disabled=busy||pending||bankSelected.size<2;
  $('edit').setAttribute('aria-pressed',String(editing));$('edit').textContent=editing?'پایان ویرایش':'ویرایش سؤال‌ها';
  $('document-status').textContent=draft?(dirty?'ویرایش ذخیره‌نشده':savedId?'ذخیره‌شده':'پیش‌نویس'):'پیش‌نمایش';
  $('save').textContent=savedId?(dirty?'ذخیرهٔ تغییرات':'ذخیره‌شده در حساب'):'ذخیره در حساب';
@@ -82,6 +86,12 @@ function renderHistory(){
   row.append(open,remove);list.append(row);
  }
 }
+$('bank-open').onclick=()=>void openQuestionBank();
+$('bank-close').onclick=()=>$('question-bank').close();
+$('question-bank').addEventListener('close',()=> $('bank-open').focus());
+for(const id of ['bank-search','bank-subject','bank-grade','bank-type'])$(id).addEventListener(id==='bank-search'?'input':'change',renderBankList);
+$('bank-save-current').onclick=()=>void saveCurrentToBank();
+$('bank-add-selected').onclick=useSelectedBankQuestions;
 $('history-open').onclick=async()=>{if(pending||busy)return;pending=true;updateControls();try{await refreshHistory();renderHistory();historyMessage('');$('history').showModal();}catch(error){notify(error.message,true);}finally{pending=false;updateControls();}};
 $('history-close').onclick=()=>$('history').close();
 $('history').addEventListener('close',()=>$('history-open').focus());
@@ -252,6 +262,78 @@ $('results-open').onclick=async()=>{
  finally{pending=false;updateControls();}
 };
 
+
+function bankMatches(item){
+ const search=$('bank-search').value.trim().toLocaleLowerCase('fa');
+ const subject=$('bank-subject').value,grade=$('bank-grade').value,type=$('bank-type').value;
+ const question=item.question;
+ const haystack=[question.prompt,item.topic,...(item.tags||[])].join(' ').toLocaleLowerCase('fa');
+ return (!search||haystack.includes(search))&&(!subject||item.subject===subject)&&(!grade||String(item.grade)===grade)&&(!type||question.type===type);
+}
+function renderBankList(){
+ const list=$('bank-list');list.replaceChildren();
+ const filtered=bankQuestions.filter(bankMatches);
+ $('bank-status').textContent=filtered.length+' سؤال نمایش داده می‌شود · '+bankSelected.size+' سؤال انتخاب شده';
+ if(!filtered.length){list.append(elem('p',{class:'history-empty',text:bankQuestions.length?'با این فیلترها سؤالی پیدا نشد.':'بانک سؤال هنوز خالی است؛ سؤال‌های آزمون فعلی را ذخیره کن.ا'}));return;}
+ for(const item of filtered){
+  const row=elem('article',{class:'bank-item'});
+  const label=elem('label',{class:'bank-choice'});
+  const check=elem('input',{type:'checkbox',checked:bankSelected.has(item.id)});
+  check.onchange=()=>{if(check.checked)bankSelected.add(item.id);else bankSelected.delete(item.id);renderBankList();};
+  const textBox=elem('span',{class:'bank-question-text'});
+  textBox.append(elem('b',{text:item.question.prompt}),elem('small',{text:(item.subject||'بدون درس')+' · پایهٔ '+fa(item.grade)+' · '+(item.question.type==='choice'?'چهارگزینه‌ای':'پاسخ کوتاه')}));
+  label.append(check,textBox);
+  const remove=elem('button',{class:'text-button',text:'حذف',type:'button'});
+  remove.setAttribute('aria-label','حذف سؤال '+item.question.prompt);
+  remove.onclick=async()=>{if(pending)return;if(!confirm('این سؤال از بانک آموزگار حذف شود؟'))return;pending=true;updateControls();try{await api('/question-bank/'+item.id,undefined,'DELETE');bankQuestions=bankQuestions.filter(x=>x.id!==item.id);bankSelected.delete(item.id);renderBankList();}catch(error){notify(error.message,true);}finally{pending=false;updateControls();}};
+  row.append(label,remove);list.append(row);
+ }
+}
+async function openQuestionBank(){
+ if(!user||pending||busy)return;
+ pending=true;updateControls();
+ try{
+  const data=await api('/question-bank');bankQuestions=data.questions||[];bankSelected.clear();
+  const subject=$('bank-subject');subject.replaceChildren(elem('option',{value:'',text:'همهٔ درس‌ها'}));
+  (data.subjects||[]).forEach(item=>subject.append(elem('option',{value:item,text:item})));
+  const grade=$('bank-grade');grade.replaceChildren(elem('option',{value:'',text:'همهٔ پایه‌ها'}));
+  grades.forEach((value,index)=>grade.append(elem('option',{value:String(index+1),text:'پایهٔ '+value})));
+  $('bank-search').value='';subject.value='';grade.value='';$('bank-type').value='';
+  renderBankList();$('question-bank').showModal();
+ }catch(error){notify(error.message,true);}
+ finally{pending=false;updateControls();}
+}
+function arrangeBankQuestions(items){
+ const choice=items.filter(item=>item.question.type==='choice');
+ const short=items.filter(item=>item.question.type==='short');
+ if(!choice.length||!short.length)return items.map(item=>item.question);
+ if(choice.length!==short.length&&choice.length!==short.length+1)throw Error('برای آزمون ترکیبی، تعداد سؤال‌های چهارگزینه‌ای باید برابر یا یک عدد بیشتر از پاسخ کوتاه باشد.');
+ const arranged=[];
+ for(let i=0;i<choice.length;i++){arranged.push(choice[i].question);if(short[i])arranged.push(short[i].question);}
+ return arranged;
+}
+async function saveCurrentToBank(){
+ if(!draft||pending)return;
+ pending=true;updateControls();
+ try{
+  const data=await api('/question-bank/bulk',{subject:draft.subject,grade:draft.grade,topic:draft.topic,questions:draft.questions},'POST');
+  const refreshed=await api('/question-bank');bankQuestions=refreshed.questions||[];renderBankList();
+  $('bank-status').textContent=data.inserted+' سؤال جدید ذخیره شد؛ '+data.duplicates+' مورد تکراری بود.';
+ }catch(error){notify(error.message,true);}
+ finally{pending=false;updateControls();}
+}
+function useSelectedBankQuestions(){
+ const selected=bankQuestions.filter(item=>bankSelected.has(item.id));
+ if(selected.length<2||selected.length>10){$('bank-status').textContent='برای ساخت آزمون، ۲ تا ۱۰ سؤال انتخاب کن.';return;}
+ let questions;
+ try{questions=arrangeBankQuestions(selected);}catch(error){$('bank-status').textContent=error.message;return;}
+ const types=questions.map(question=>question.type);
+ const kind=types.every(type=>type==='choice')?'choice':types.every(type=>type==='short')?'short':'mixed';
+ const base=draft||{...spec(),title:'آزمون از بانک سؤال',reference:''};
+ draft={...base,count:questions.length,kind,questions};
+ applySpec(draft);dirty=true;editing=false;showAnswers=false;render();
+ $('question-bank').close();notify('سؤال‌های انتخاب‌شده به آزمون اضافه شدند. آزمون را مرور و ذخیره کن.');
+}
 async function verifyAccount(){const response=await fetch('/api/account/me',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(10000)});const data=await response.json();if(!data.user||data.user.id!==user?.id||!['teacher','admin'].includes(data.user.role)){lock('دسترسی حساب عوض شده است؛ دوباره با حساب آموزگار وارد شو.');throw Error('برای دریافت خروجی، حساب فعال آموزگار لازم است.');}}
 async function print(answers){
  if(!draft||busy||pending)return;pending=true;updateControls();
