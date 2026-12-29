@@ -9,7 +9,9 @@ const state = {
   deadlineAt: null,
   current: 0,
   submitting: false,
-  timer: null
+  timer: null,
+  saveTimer: null,
+  saving: false
 };
 const storageKey = code => 'smartclass.online-exam.' + code;
 
@@ -108,7 +110,9 @@ async function restoreAttempt() {
     state.exam = result.exam;
     state.questions = result.exam.questions || [];
     state.deadlineAt = result.deadlineAt || null;
-    state.answers = saved.answers && typeof saved.answers === 'object' ? saved.answers : {};
+    const serverAnswers = result.answers && typeof result.answers === 'object' ? result.answers : {};
+    const localAnswers = saved.answers && typeof saved.answers === 'object' ? saved.answers : {};
+    state.answers = {...serverAnswers, ...localAnswers};
     if (result.submitted) {
       showResult(result.result, result.exam.showResults);
       return;
@@ -185,6 +189,7 @@ function makeOption(question, option, index) {
     state.answers[String(question.id)] = {type: 'choice', choiceId: option.id};
     saveLocalSession();
     updateProgress();
+    scheduleServerSave();
   });
   return label;
 }
@@ -211,6 +216,7 @@ function renderQuestion() {
       state.answers[String(q.id)] = input.value.slice(0, 2000);
       saveLocalSession();
       updateProgress();
+      scheduleServerSave();
     });
     label.append(input);
     area.append(label);
@@ -233,6 +239,32 @@ function renderQuestionNav() {
     });
     nav.append(button);
   });
+}
+function setSaveStatus(message, failed = false) {
+  const node = $('save-status');
+  if (!node) return;
+  node.textContent = message;
+  node.classList.toggle('failed', failed);
+}
+function scheduleServerSave() {
+  if (!state.attemptToken || state.submitting) return;
+  clearTimeout(state.saveTimer);
+  setSaveStatus('در حال ذخیرهٔ پاسخ‌ها…');
+  state.saveTimer = setTimeout(() => void saveAnswersToServer(), 900);
+}
+async function saveAnswersToServer() {
+  if (!state.attemptToken || state.submitting || state.saving) return;
+  state.saving = true;
+  try {
+    await api('/api/exams/' + state.code + '/attempt', {
+      method: 'PUT', token: state.attemptToken, body: {answers: state.answers}
+    });
+    setSaveStatus('پاسخ‌ها روی سرور ذخیره شد.');
+  } catch {
+    setSaveStatus('ذخیرهٔ سرور انجام نشد؛ اتصال اینترنت را بررسی کن.', true);
+  } finally {
+    state.saving = false;
+  }
 }
 function showExam() {
   $('join-card').hidden = true;
@@ -259,6 +291,9 @@ $('submit-button').addEventListener('click', () => void submitExam(false));
 async function submitExam(expired) {
   if (state.submitting || !state.attemptToken) return;
   if (!expired && !window.confirm('پاسخ‌ها ثبت نهایی شوند؟ پس از ثبت، امکان ویرایش وجود ندارد.')) return;
+  clearTimeout(state.saveTimer);
+  while (state.saving) await new Promise(resolve => setTimeout(resolve, 30));
+  await saveAnswersToServer();
   state.submitting = true;
   $('submit-button').disabled = true;
   try {
