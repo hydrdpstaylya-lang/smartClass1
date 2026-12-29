@@ -9,12 +9,12 @@ function answerObject(value){let parsed=value;if(typeof parsed==='string'){try{p
 function integrityReport(value){
  const source=object(value)?value:{},count=key=>Number.isSafeInteger(source[key])&&source[key]>=0?Math.min(source[key],10000):0;
  const allowed=new Set(Object.keys(integrityCounters)),events=Array.isArray(source.events)?source.events.filter(item=>object(item)&&allowed.has(item.type)&&Number.isFinite(item.at)).slice(-12).map(item=>({type:item.type,at:item.at})):[];
- const tabHiddenCount=count('tabHiddenCount'),connectionLossCount=count('connectionLossCount');
- return{tabHiddenCount,connectionLossCount,connectionRestoredCount:count('connectionRestoredCount'),lastEventAt:Number.isFinite(source.lastEventAt)?source.lastEventAt:null,events,needsTeacherReview:tabHiddenCount>=3||connectionLossCount>=3};
+ const tabHiddenCount=count('tabHiddenCount'),connectionLossCount=count('connectionLossCount'),eventIds=Array.isArray(source.eventIds)?source.eventIds.filter(id=>typeof id==='string'&&id.length<=80).slice(-64):[];
+ return{tabHiddenCount,connectionLossCount,connectionRestoredCount:count('connectionRestoredCount'),lastEventAt:Number.isFinite(source.lastEventAt)?source.lastEventAt:null,events,eventIds,needsTeacherReview:tabHiddenCount>=3||connectionLossCount>=3};
 }
 function integrityFromAnswers(value){return integrityReport(answerObject(value).__integrity)}
 function answersWithoutIntegrity(value){const answers=answerObject(value);delete answers.__integrity;return answers}
-function recordIntegrityEvent(value,type,at){const report=integrityReport(value),counter=integrityCounters[type];if(!counter)fail(400,'نوع رخداد آزمون معتبر نیست.');return integrityReport({...report,[counter]:report[counter]+1,lastEventAt:at,events:[...report.events,{type,at}].slice(-12)})}
+function recordIntegrityEvent(value,type,at,eventId){const report=integrityReport(value),counter=integrityCounters[type];if(!counter)fail(400,'نوع رخداد آزمون معتبر نیست.');if(report.eventIds.includes(eventId))return report;return integrityReport({...report,[counter]:report[counter]+1,lastEventAt:at,eventIds:[...report.eventIds,eventId].slice(-64),events:[...report.events,{type,at}].slice(-12)})}
 const shuffle = items => {
   const out = [...items];
   for (let i = out.length - 1; i > 0; i--) {
@@ -301,10 +301,11 @@ export function onlineExams(db) {
       if (!attempt) fail(401, 'جلسهٔ آزمون پیدا نشد؛ کد را دوباره وارد کن.');
       if (attempt.submitted_at) fail(409, 'آزمون ثبت نهایی شده است.');
       rate.check('exam-integrity:' + (req.socket.remoteAddress || 'unknown'), 90);
-      const body=await readJSON(req,2000),type=body?.type;
+      const body=await readJSON(req,2000),type=body?.type,eventId=body?.eventId;
       if (!Object.hasOwn(integrityCounters,type)) fail(400, 'نوع رخداد آزمون معتبر نیست.');
+      if(typeof eventId!=='string'||! /^[A-Za-z0-9_-]{12,80}$/.test(eventId))fail(400,'شناسهٔ رخداد آزمون معتبر نیست.');
       const currentAnswers=answerObject(attempt.answers);
-      const integrity=recordIntegrityEvent(currentAnswers.__integrity,type,Date.now());
+      const integrity=recordIntegrityEvent(currentAnswers.__integrity,type,Date.now(),eventId);
       currentAnswers.__integrity=integrity;
       db.prepare('UPDATE exam_submissions SET answers=? WHERE id=? AND submitted_at IS NULL')
         .run(JSON.stringify(currentAnswers),attempt.id);
