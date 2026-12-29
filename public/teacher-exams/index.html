@@ -17,7 +17,7 @@
  <details class="source"><summary><span>متن درس <small>اختیاری</small></span><span aria-hidden="true">＋</span></summary><p>برای ساخت سؤال از محتوای خودت، متن درس را اینجا بگذار. حداکثر ۶۰۰۰ نویسه.</p><textarea name="reference" rows="6" maxlength="6000" aria-label="متن مرجع درس" placeholder="متن درس یا نکته‌های موردنظر آموزگار…"></textarea><small id="source-count">۰ / ۶۰۰۰</small></details>
  <div class="generate-area"><button class="button primary generate" type="submit" id="generate"><span aria-hidden="true">✦</span><span id="generate-label">ساخت آزمون هوشمند</span><span aria-hidden="true">←</span></button><button type="button" class="text-button" id="cancel" hidden>توقف دریافت</button><p>خروجی پیشنهادی را پیش از استفاده در کلاس مرور کن.</p></div>
  </form><div class="tip"><span aria-hidden="true">✧</span><div><b>هدف دقیق‌تر، سؤال بهتر</b><p>به‌جای «ریاضی»، بنویس «تشخیص گروه‌های مساوی و تبدیل جمع تکراری به ضرب».</p></div></div></aside>
- <section class="document-area" aria-label="پیش‌نمایش آزمون"><div class="document-toolbar"><div class="preview-label"><span class="step-number">۲</span><b>برگهٔ آزمون</b><span id="document-status">پیش‌نمایش</span></div><div class="toolbar-actions"><button class="text-button" id="new-exam" disabled>آزمون تازه</button><button class="button small" id="edit" disabled aria-pressed="false">ویرایش سؤال‌ها</button><button class="button small save-button" id="save" disabled>ذخیره در حساب</button></div></div>
+ <section class="document-area" aria-label="پیش‌نمایش آزمون"><div class="document-toolbar"><div class="preview-label"><span class="step-number">۲</span><b>برگهٔ آزمون</b><span id="document-status">پیش‌نمایش</span></div><div class="toolbar-actions"><button class="button small" id="bank-open" disabled>بانک سؤال</button><button class="text-button" id="new-exam" disabled>آزمون تازه</button><button class="button small" id="edit" disabled aria-pressed="false">ویرایش سؤال‌ها</button><button class="button small save-button" id="save" disabled>ذخیره در حساب</button></div></div>
  <p class="message" id="message" role="status" hidden></p>
  <div id="loading" class="loading" role="status" hidden><div class="spinner"></div><h2>آزمونت در حال ساخته‌شدن است</h2><p>درخواست به هوش مصنوعی ارسال شد؛ لطفاً کمی صبر کن.</p><small>تا دریافت پاسخ، برگهٔ قبلی حفظ می‌شود.</small></div>
  <div class="paper empty-paper" id="empty"><div class="empty-icon" aria-hidden="true"><span>✦</span><i></i><i></i><i></i></div><span class="small-label">جای یک آزمون خوب خالی است</span><h2>برای کلاس بعدی، آماده‌تر باش.</h2><p>تنظیمات سمت راست را بررسی کن و<br>«ساخت آزمون هوشمند» را بزن.</p><div class="empty-steps"><span><b>۱</b> انتخاب موضوع</span><span><b>۲</b> بازبینی سؤال‌ها</span><span><b>۳</b> چاپ و استفاده</span></div></div>
@@ -46,5 +46,22 @@
  </section></div>
 </main>
 <dialog id="history" aria-labelledby="history-title"><header><div><span class="eyebrow">آرشیو شخصی آموزگار</span><h2 id="history-title">آزمون‌های من</h2></div><button class="close-button" id="history-close" aria-label="بستن آزمون‌های من">×</button></header><p class="muted">آزمون‌ها در حساب خودت روی همین سرور ذخیره می‌شوند.</p><div id="history-list"></div></dialog>
+
+<dialog id="question-bank" aria-labelledby="bank-title">
+ <header><div><span class="eyebrow">آرشیو آموزشی آموزگار</span><h2 id="bank-title">بانک سؤال SmartClass</h2></div><button class="close-button" id="bank-close" aria-label="بستن بانک سؤال">×</button></header>
+ <p class="muted">سؤال‌ها به حساب آموزگار متصل هستند؛ برای هر آزمون می‌توانی سؤال‌های ذخیره‌شده را دوباره استفاده کنی.</p>
+ <div class="bank-filters">
+  <input id="bank-search" type="search" placeholder="جست‌وجو در متن سؤال یا موضوع" aria-label="جست‌وجو در بانک سؤال">
+  <select id="bank-subject" aria-label="فیلتر درس"><option value="">همهٔ درس‌ها</option></select>
+  <select id="bank-grade" aria-label="فیلتر پایه"><option value="">همهٔ پایه‌ها</option></select>
+  <select id="bank-type" aria-label="فیلتر نوع سؤال"><option value="">همهٔ انواع</option><option value="choice">چهارگزینه‌ای</option><option value="short">پاسخ کوتاه</option></select>
+ </div>
+ <p id="bank-status" class="bank-status" role="status"></p>
+ <div id="bank-list" class="bank-list"></div>
+ <div class="bank-actions">
+  <button class="button" id="bank-save-current" disabled>ذخیرهٔ سؤال‌های آزمون فعلی</button>
+  <button class="button primary" id="bank-add-selected" disabled>ساخت آزمون از سؤال‌های انتخاب‌شده</button>
+ </div>
+</dialog>
 <footer class="app-footer"><span>SmartClass · ابزارهای آموزگار</span><span>طراحی با کمک هوش مصنوعی، با بازبینی آموزگار</span></footer>
 </body></html>
