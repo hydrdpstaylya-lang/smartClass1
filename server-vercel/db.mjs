@@ -54,8 +54,12 @@ export async function storageRequest(path,{method='POST',body}={}){
 export async function createRecordingUploadUrl(path){
  const encoded=storagePath(path);
  const data=await storageRequest('object/upload/sign/exam-recordings/'+encoded,{method:'POST'});
- const fallback=data.token?'object/upload/sign/exam-recordings/'+encoded+'?token='+encodeURIComponent(data.token):'';
- return storageUrl(data.signedUrl||data.signedURL||data.url,fallback);
+ if(data.token){
+  return storageUrl('object/upload/sign/exam-recordings/'+encoded+'?token='+encodeURIComponent(data.token));
+ }
+ const candidate=data.signedUrl||data.signedURL||data.url;
+ if(!candidate)throw new ApiError(502,'نشانی بارگذاری امضاشده دریافت نشد.');
+ return storageUrl(candidate);
 }
 export async function createRecordingDownloadUrl(path,expiresIn=600){
  const encoded=storagePath(path);
