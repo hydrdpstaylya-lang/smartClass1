@@ -45,17 +45,28 @@ const attempts=new Map();
 
 function bankQuestion(value){
  if(!object(value))fail(400,'ساختار سؤال بانک معتبر نیست.');
- const clean=(raw,min,max,label)=>{if(typeof raw!=='string')fail(400,label+' معتبر نیست.');const result=raw.trim();if(result.length<min||result.length>max)fail(400,label+' طول معتبر ندارد.');return result;};
- const type=value.type;if(!['choice','short'].includes(type))fail(400,'نوع سؤال بانک معتبر نیست.');
- const prompt=clean(value.prompt,3,600,'صورت سؤال'),explanation=clean(value.explanation??'',0,600,'توضیح پاسخ');
+ const type=value.type;
+ if(!['choice','short','boolean','fill'].includes(type))fail(400,'نوع سؤال بانک معتبر نیست.');
+ const prompt=text(value.prompt,3,600,'صورت سؤال');
+ const explanation=text(value.explanation??'',0,600,'توضیح پاسخ');
  if(type==='choice'){
   if(!Array.isArray(value.options)||value.options.length!==4)fail(400,'سؤال چهارگزینه‌ای باید چهار گزینه داشته باشد.');
-  const options=value.options.map(option=>clean(option,1,220,'گزینه'));
+  const options=value.options.map(option=>text(option,1,220,'گزینه'));
   if(new Set(options.map(option=>option.normalize('NFKC').trim())).size!==4)fail(400,'گزینه‌های سؤال باید متفاوت باشند.');
   if(!Number.isInteger(value.correctIndex)||value.correctIndex<0||value.correctIndex>3)fail(400,'گزینهٔ درست معتبر نیست.');
-  return {type,prompt,options,correctIndex:value.correctIndex,explanation};
+  const cognitiveLevel=value.cognitiveLevel??'apply';if(!['remember','understand','apply','analyze','evaluate','create'].includes(cognitiveLevel))fail(400,'سطح شناختی سؤال بانک معتبر نیست.');
+  const skill=text(value.skill??'',0,120,'مهارت سؤال');
+  return {type,prompt,options,correctIndex:value.correctIndex,explanation,skill,cognitiveLevel};
  }
- return {type,prompt,answer:clean(value.answer,1,1000,'پاسخ نمونه'),explanation};
+ if(type==='boolean'){
+  if(typeof value.correctValue!=='boolean')fail(400,'پاسخ درست/نادرست باید درست یا نادرست باشد.');
+  const cognitiveLevel=value.cognitiveLevel??'apply';if(!['remember','understand','apply','analyze','evaluate','create'].includes(cognitiveLevel))fail(400,'سطح شناختی سؤال بانک معتبر نیست.');
+  const skill=text(value.skill??'',0,120,'مهارت سؤال');
+  return {type,prompt,correctValue:value.correctValue,explanation,skill,cognitiveLevel};
+ }
+ const cognitiveLevel=value.cognitiveLevel??'apply';if(!['remember','understand','apply','analyze','evaluate','create'].includes(cognitiveLevel))fail(400,'سطح شناختی سؤال بانک معتبر نیست.');
+ const skill=text(value.skill??'',0,120,'مهارت سؤال');
+ return {type,prompt,answer:text(value.answer,1,1000,type==='fill'?'پاسخ جای خالی':'پاسخ نمونه'),explanation,skill,cognitiveLevel};
 }
 const bankKey=prompt=>prompt.normalize('NFKC').toLocaleLowerCase('fa').replace(/[\s\p{P}]/gu,'');
 
