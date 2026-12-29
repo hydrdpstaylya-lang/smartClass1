@@ -92,3 +92,7 @@ grant all on public.sc_exam_question_bank to service_role;
 
 -- Fractional marks are supported (for example 2.5 points per question).
 alter table public.sc_exam_submissions alter column max_score type numeric using max_score::numeric;
+
+-- Track the last accepted heartbeat, saved answer, focus event or submission for the teacher's live roster.
+alter table public.sc_exam_submissions add column if not exists last_activity bigint not null default 0;
+update public.sc_exam_submissions set last_activity=coalesce(submitted_at,started_at) where last_activity=0;
