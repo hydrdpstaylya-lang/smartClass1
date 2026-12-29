@@ -222,7 +222,7 @@ function renderQuestion() {
   if (!q) return;
   const labels = {choice:'چهارگزینه‌ای',short:'تشریحی',boolean:'درست یا نادرست',fill:'جای خالی'};
   $('question-counter').textContent = 'سؤال ' + fa(state.current + 1) + ' از ' + fa(state.questions.length);
-  $('question-kind').textContent = labels[q.type] || 'سؤال';
+  $('question-kind').textContent = (labels[q.type] || 'سؤال') + ' · ' + fa(q.points ?? 1) + ' نمره';
   $('question-prompt').textContent = q.prompt;
   const cognitiveLabels = {remember:'یادآوری',understand:'درک و فهم',apply:'کاربرد',analyze:'تحلیل',evaluate:'ارزشیابی',create:'تفکر خلاق'};
   const skillText = [q.skill || '',cognitiveLabels[q.cognitiveLevel] || ''].filter(Boolean).join(' · ');
@@ -317,7 +317,7 @@ function showExam() {
   $('exam-panel').hidden = false;
   $('result-panel').hidden = true;
   $('active-title').textContent = state.exam.title;
-  $('active-meta').textContent = state.exam.subject + ' · پایهٔ ' + fa(state.exam.grade) + ' · ' + fa(state.questions.length) + ' سؤال';
+  $('active-meta').textContent = state.exam.subject + ' · پایهٔ ' + fa(state.exam.grade) + ' · ' + fa(state.questions.length) + ' سؤال · ' + fa(state.questions.reduce((sum,q)=>sum+Number(q.points??1),0)) + ' نمره';
   renderQuestionNav();
   renderQuestion();
 }
