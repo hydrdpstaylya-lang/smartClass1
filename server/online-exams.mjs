@@ -36,7 +36,7 @@ function presentationFor(exam, publication) {
   if (publication.shuffle_questions) order = shuffle(order);
   return order.map(index => {
     const question = exam.questions[index];
-    const item = {id: index, type: question.type, prompt: question.prompt, skill: question.skill || '', cognitiveLevel: question.cognitiveLevel || 'apply'};
+    const item = {id: index, type: question.type, prompt: question.prompt, skill: question.skill || '', cognitiveLevel: question.cognitiveLevel || 'apply', points: question.points ?? 1};
     if (question.type === 'choice') {
       let options = question.options.map((label, optionId) => ({id: optionId, label}));
       if (publication.shuffle_options) options = shuffle(options);
@@ -59,19 +59,19 @@ function scoreFor(exam, answers) {
     if (question.type === 'choice') {
       if (raw && typeof raw === 'object' && Number.isInteger(raw.choiceId) && raw.choiceId >= 0 && raw.choiceId < 4) {
         cleanAnswers[String(index)] = {type: 'choice', choiceId: raw.choiceId};
-        if (raw.choiceId === question.correctIndex) autoScore++;
+        if (raw.choiceId === question.correctIndex) autoScore += Number(question.points ?? 1);
       } else {
         cleanAnswers[String(index)] = null;
       }
     } else if (question.type === 'boolean') {
       const value = typeof raw === 'boolean' ? raw : object(raw) && typeof raw.value === 'boolean' ? raw.value : null;
       cleanAnswers[String(index)] = value;
-      if (value !== null && value === question.correctValue) autoScore++;
+      if (value !== null && value === question.correctValue) autoScore += Number(question.points ?? 1);
     } else {
       const value = typeof raw === 'string' ? raw.trim() : '';
       if (value.length > 2000) fail(400, 'پاسخ بیش از اندازه طولانی است.');
       cleanAnswers[String(index)] = value;
-      if (question.type === 'fill' && value && normalizeFillAnswer(value) === normalizeFillAnswer(question.answer)) autoScore++;
+      if (question.type === 'fill' && value && normalizeFillAnswer(value) === normalizeFillAnswer(question.answer)) autoScore += Number(question.points ?? 1);
       if (question.type === 'short') shortCount++;
     }
   });
@@ -200,6 +200,7 @@ export function onlineExams(db) {
           correctIndex: q.type === 'choice' ? q.correctIndex : null,
           correctValue: q.type === 'boolean' ? q.correctValue : null,
           expectedAnswer: q.type === 'short' || q.type === 'fill' ? q.answer : null,
+          points: Number(q.points ?? 1),
           isCorrect: q.type === 'choice'
             ? answers[String(index)]?.choiceId === q.correctIndex
             : q.type === 'boolean'
@@ -231,7 +232,7 @@ export function onlineExams(db) {
         const scores = {};
         for (const index of shortIndexes) {
           const value = body.manualScores[String(index)];
-          if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) fail(400, 'نمرهٔ هر پاسخ کوتاه باید بین صفر تا یک باشد.');
+          if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > Number(exam.questions[index].points ?? 1) || Math.abs(value * 4 - Math.round(value * 4)) > 1e-8) fail(400, 'نمره باید بین صفر و بارم سؤال و با گام ۰٫۲۵ باشد.');
           scores[String(index)] = value;
         }
         const manualScore = Object.values(scores).reduce((sum, value) => sum + value, 0);
@@ -274,8 +275,9 @@ export function onlineExams(db) {
       const token = randomBytes(32).toString('base64url');
       const id = randomUUID();
       const presentation = presentationFor(publicExam, publicationRow);
+      const maxScore = publicExam.questions.reduce((sum, question) => sum + Number(question.points ?? 1), 0);
       db.prepare('INSERT INTO exam_submissions(id,publication_id,access_hash,student_name,class_name,started_at,deadline_at,presentation,max_score,status) VALUES(?,?,?,?,?,?,?,?,?,?)')
-        .run(id, publicationRow.id, digest(token), studentName, className, now, deadlineAt, JSON.stringify(presentation), publicExam.questions.length, 'in_progress');
+        .run(id, publicationRow.id, digest(token), studentName, className, now, deadlineAt, JSON.stringify(presentation), maxScore, 'in_progress');
       return done({attemptToken: token, startedAt: now, deadlineAt, exam: {...metadata, questions: presentation}}, 201);
     }
     if (action === 'attempt' && req.method === 'GET') {
