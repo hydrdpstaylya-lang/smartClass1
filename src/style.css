@@ -458,3 +458,22 @@
 .recording-card-actions .button{min-height:31px;padding:5px 9px;font-size:8px}
 .recording-card-actions .button.danger{color:#a34e4e;border-color:#efcccc;background:#fff8f8}
 .recording-card-actions .button:disabled{opacity:.42}
+
+
+.recordings-demo-player{position:relative;display:grid;place-items:center;isolation:isolate;overflow:hidden;min-height:220px;aspect-ratio:16/9;border:1px solid #2e5678;border-radius:13px;background:radial-gradient(circle at 50% 45%,#234965,#11243a 70%);color:#fff}
+.recordings-demo-kicker{position:absolute;top:15px;right:17px;font:700 8px Arial;letter-spacing:2px;color:#a8c7df}
+.recordings-demo-center{display:grid;gap:6px;justify-items:center;z-index:2;text-align:center}
+.recordings-demo-center b{font:800 clamp(18px,3vw,26px) Arial;letter-spacing:3px}
+.recordings-demo-center strong{font:700 9px Arial;letter-spacing:3px;color:#8fd3f2}
+.recordings-demo-center small{font:700 7px Arial;letter-spacing:2px;color:#e5c98d}
+.recordings-demo-orbit{position:absolute;width:170px;height:170px;border:1px solid #77bde44d;border-radius:50%;animation:sc-demo-orbit 8s linear infinite}
+.recordings-demo-orbit:before,.recordings-demo-orbit:after{content:'';position:absolute;inset:18px;border:1px solid #77bde422;border-radius:50%}
+.recordings-demo-orbit:after{inset:40px}
+.recordings-demo-orbit i{position:absolute;width:7px;height:7px;border-radius:50%;background:#a7e4ff;box-shadow:0 0 15px #8bd7ff;top:12px;left:50%}
+.recordings-demo-orbit i:nth-child(2){top:auto;bottom:32px;left:16px;background:#d8bf87}
+.recordings-demo-orbit i:nth-child(3){top:55px;left:auto;right:20px;background:#8fc6a8}
+.recordings-demo-timeline{position:absolute;right:18px;left:18px;bottom:22px;height:3px;border-radius:5px;background:#d4e5f522;overflow:hidden}
+.recordings-demo-timeline i{display:block;width:40%;height:100%;background:#8fd3f2;box-shadow:0 0 10px #8fd3f2;animation:sc-demo-progress 4s ease-in-out infinite alternate}
+.recordings-demo-watermark{position:absolute;bottom:32px;left:18px;color:#aac0d255;font:7px Arial;letter-spacing:1px}
+@keyframes sc-demo-orbit{to{transform:rotate(360deg)}}
+@keyframes sc-demo-progress{from{transform:translateX(0)}to{transform:translateX(140%)}}
