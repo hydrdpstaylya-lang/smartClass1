@@ -79,3 +79,20 @@ grant all on public.sc_exam_question_bank to service_role;
 
 -- Fractional marks are supported (for example 2.5 points per question).
 alter table public.sc_exam_submissions alter column max_score type numeric using max_score::numeric;
+
+
+-- Optional, privacy-preserving focus events for online exams.
+alter table public.sc_exam_publications
+  add column if not exists integrity_monitoring boolean not null default false;
+create table if not exists public.sc_exam_integrity_events(
+ id uuid primary key,
+ publication_id uuid not null references public.sc_exam_publications(id) on delete cascade,
+ submission_id uuid not null references public.sc_exam_submissions(id) on delete cascade,
+ event_type text not null check(event_type in ('tab_hidden','window_blur')),
+ occurred_at bigint not null
+);
+create index if not exists sc_exam_integrity_events_submission on public.sc_exam_integrity_events(submission_id,occurred_at);
+create index if not exists sc_exam_integrity_events_publication on public.sc_exam_integrity_events(publication_id,occurred_at desc);
+alter table public.sc_exam_integrity_events enable row level security;
+revoke all on public.sc_exam_integrity_events from public,anon,authenticated;
+grant all on public.sc_exam_integrity_events to service_role;
