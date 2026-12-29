@@ -42,6 +42,14 @@ function studentResult(row,p){
  return{autoScore:auto,manualScore:manual,maxScore:max,percent:needsReview?null:Math.round((auto+manual)/Math.max(1,max)*100),needsReview,submittedAt:row.submitted_at};
 }
 const attempts=new Map();
+const activityTypes=new Set(['visibility_hidden','offline','online','heartbeat']);
+const summarizeActivity=events=>events.reduce((summary,event)=>{
+ if(event.event_type==='visibility_hidden')summary.visibilityHidden++;
+ if(event.event_type==='offline')summary.offline++;
+ if(event.event_type==='online')summary.online++;
+ summary.lastEventAt=Math.max(summary.lastEventAt||0,Number(event.created)||0)||null;
+ return summary;
+},{visibilityHidden:0,offline:0,online:0,lastEventAt:null});
 
 function bankQuestion(value){
  if(!object(value))fail(400,'ساختار سؤال بانک معتبر نیست.');
@@ -77,7 +85,7 @@ function limit(req,key,max=15){
  attempts.set(id,item);if(attempts.size>2000)for(const[k,v]of attempts)if(v.until<now)attempts.delete(k);
 }
 async function publicRoute(req,res,path){
- const m=path.match(/^\/exams\/([A-Z0-9]{8})(?:\/(start|submit|attempt))?$/);
+ const m=path.match(/^\/exams\/([A-Z0-9]{8})(?:\/(start|submit|attempt|event))?$/);
  if(!m)return false;
  const [,rawCode,action]=m,code=rawCode.toUpperCase();
  const found=await db('sc_exam_publications','select=*&code='+eq(code)+'&limit=1');
@@ -101,8 +109,20 @@ async function publicRoute(req,res,path){
   const now=Date.now();let deadline=publication.duration_minutes?now+Number(publication.duration_minutes)*60000:null;
   if(publication.end_at&&(!deadline||publication.end_at<deadline))deadline=publication.end_at;
   const raw=randomToken(32),id=randomUUID(),presentation=presentationFor(exam,publication);
-  await db('sc_exam_submissions','', 'POST',{id,publication_id:publication.id,access_hash:hash(raw),student_name:studentName,class_name:className,started_at:now,deadline_at:deadline,presentation,answers:{},manual_scores:{},auto_score:0,manual_score:0,max_score:exam.questions.reduce((sum,q)=>sum+Number(q.points??1),0),status:'in_progress',elapsed_seconds:0});
+  await db('sc_exam_submissions','', 'POST',{id,publication_id:publication.id,access_hash:hash(raw),student_name:studentName,class_name:className,started_at:now,deadline_at:deadline,presentation,answers:{},manual_scores:{},auto_score:0,manual_score:0,max_score:exam.questions.reduce((sum,q)=>sum+Number(q.points??1),0),status:'in_progress',elapsed_seconds:0,last_activity:now});
   return send(res,201,{attemptToken:raw,startedAt:now,deadlineAt:deadline,exam:{...metadata,questions:presentation}});
+ }
+ if(action==='event'&&req.method==='POST'){
+  if(!attempt)fail(401,'جلسهٔ آزمون پیدا نشد؛ کد را دوباره وارد کن.');
+  if(attempt.submitted_at)fail(409,'آزمون قبلاً ثبت نهایی شده است.');
+  const b=await input(req,2000),eventType=b.eventType;
+  if(!activityTypes.has(eventType))fail(400,'نوع رویداد آزمون معتبر نیست.');
+  limit(req,'exam-activity',90);
+  const now=Date.now();
+  const updated=await db('sc_exam_submissions','id='+eq(attempt.id)+'&submitted_at=is.null','PATCH',{last_activity:now});
+  if(!updated.length)fail(409,'جلسهٔ آزمون بسته شده است.');
+  if(eventType!=='heartbeat')await db('sc_exam_events','', 'POST',{id:randomUUID(),publication_id:publication.id,submission_id:attempt.id,event_type:eventType,created:now});
+  return send(res,200,{ok:true,savedAt:now});
  }
  if(action==='attempt'&&req.method==='GET'){
   if(!attempt)fail(401,'جلسهٔ آزمون پیدا نشد؛ کد را دوباره وارد کن.');
@@ -115,7 +135,7 @@ async function publicRoute(req,res,path){
   limit(req,'autosave',60);
   const b=await input(req,30000);if(!object(b.answers))fail(400,'ساختار پاسخ‌ها معتبر نیست.');
   const scored=scoreFor(exam,b.answers);
-  const updated=await db('sc_exam_submissions','id='+eq(attempt.id)+'&submitted_at=is.null','PATCH',{answers:scored.cleanAnswers});
+  const updated=await db('sc_exam_submissions','id='+eq(attempt.id)+'&submitted_at=is.null','PATCH',{answers:scored.cleanAnswers,last_activity:now});
   if(!updated.length)fail(409,'این آزمون قبلاً ثبت نهایی شده است.');
   return send(res,200,{ok:true,savedAt:now});
  }
@@ -125,7 +145,7 @@ async function publicRoute(req,res,path){
   const now=Date.now();if(attempt.deadline_at&&now>attempt.deadline_at+60000)fail(410,'مهلت ثبت پاسخ پایان یافته است؛ با آموزگار هماهنگ کن.');
   const b=await input(req,30000);if(!object(b.answers))fail(400,'ساختار پاسخ‌ها معتبر نیست.');
   const scored=scoreFor(exam,b.answers),elapsed=Math.max(0,Math.min(86400,Math.floor((now-Number(attempt.started_at))/1000))),nextStatus=scored.shortCount?'needs_review':'graded';
-  const updated=await db('sc_exam_submissions','id='+eq(attempt.id)+'&submitted_at=is.null','PATCH',{submitted_at:now,answers:scored.cleanAnswers,auto_score:scored.autoScore,manual_score:0,manual_scores:{},status:nextStatus,elapsed_seconds:elapsed});
+  const updated=await db('sc_exam_submissions','id='+eq(attempt.id)+'&submitted_at=is.null','PATCH',{submitted_at:now,answers:scored.cleanAnswers,auto_score:scored.autoScore,manual_score:0,manual_scores:{},status:nextStatus,elapsed_seconds:elapsed,last_activity:now});
   if(!updated.length){const latest=await db('sc_exam_submissions','id='+eq(attempt.id)+'&limit=1');return send(res,200,{ok:true,submitted:true,result:studentResult(latest[0],publication)});}
   const row=updated[0];return send(res,200,{ok:true,submitted:true,result:studentResult(row,publication)});
  }
@@ -189,9 +209,32 @@ export async function exams(req,res,path){
    return send(res,200,{ok:true,active:b.active});
   }
   if(action==='results'&&method==='GET'&&!submissionId){
-   if(!existing)return send(res,200,{results:[],total:0});
-   const results=await db('sc_exam_submissions','select=id,student_name,class_name,submitted_at,auto_score,manual_score,max_score,status,elapsed_seconds&publication_id='+eq(existing.id)+'&status=neq.in_progress&order=submitted_at.desc&limit=300');
-   return send(res,200,{results,total:results.length});
+   if(!existing)return send(res,200,{results:[],total:0,active:[],analysis:[]});
+   const [rawResults,rawActive,eventRows,answerRows]=await Promise.all([
+    db('sc_exam_submissions','select=id,student_name,class_name,started_at,last_activity,submitted_at,auto_score,manual_score,max_score,status,elapsed_seconds&publication_id='+eq(existing.id)+'&status=neq.in_progress&order=submitted_at.desc&limit=300'),
+    db('sc_exam_submissions','select=id,student_name,class_name,started_at,last_activity&publication_id='+eq(existing.id)+'&submitted_at=is.null&order=last_activity.desc&limit=300'),
+    db('sc_exam_events','select=submission_id,event_type,created&publication_id='+eq(existing.id)+'&order=created.desc&limit=10000'),
+    db('sc_exam_submissions','select=answers&publication_id='+eq(existing.id)+'&status=neq.in_progress&limit=300')
+   ]);
+   const byAttempt=new Map();
+   for(const event of eventRows){const bucket=byAttempt.get(event.submission_id)||[];bucket.push(event);byAttempt.set(event.submission_id,bucket);}
+   const activityFor=id=>summarizeActivity(byAttempt.get(id)||[]);
+   const results=rawResults.map(row=>({...row,activity:activityFor(row.id)}));
+   const active=rawActive.map(row=>({...row,activity:activityFor(row.id)}));
+   const exam=validateExam(existing.exam_body||examRecord.body);
+   const analysis=exam.questions.map((q,index)=>{
+    let answered=0,correct=0;
+    for(const row of answerRows){
+     const a=row.answers?.[String(index)];
+     const has=q.type==='choice'?object(a)&&Number.isInteger(a.choiceId):q.type==='boolean'?typeof a==='boolean':typeof a==='string'&&a.trim().length>0;
+     if(has)answered++;
+     if(q.type==='choice'&&a?.choiceId===q.correctIndex)correct++;
+     if(q.type==='boolean'&&a===q.correctValue)correct++;
+     if(q.type==='fill'&&has&&normalizeFillAnswer(a)===normalizeFillAnswer(q.answer))correct++;
+    }
+    return {index,prompt:q.prompt,type:q.type,skill:q.skill||'',submitted:answerRows.length,answered,correct,accuracy:q.type==='short'?null:Math.round(correct/Math.max(1,answerRows.length)*100)};
+   });
+   return send(res,200,{results,total:results.length,active,analysis});
   }
   if(action==='results'&&method==='GET'&&submissionId&&!gradeAction){
    if(!existing)throw new ApiError(404,'لینک آزمون پیدا نشد.');
@@ -199,7 +242,8 @@ export async function exams(req,res,path){
    if(!row||row.status==='in_progress')throw new ApiError(404,'پاسخ ثبت‌شده پیدا نشد.');
    const exam=validateExam(existing.exam_body||examRecord.body),answers=row.answers||{},manualScores=row.manual_scores||{};
    const questions=exam.questions.map((q,index)=>({index,type:q.type,prompt:q.prompt,skill:q.skill||'',cognitiveLevel:q.cognitiveLevel||'apply',answer:q.type==='choice'?answers[String(index)]?.choiceId??null:answers[String(index)]??'',options:q.type==='choice'?q.options:null,correctIndex:q.type==='choice'?q.correctIndex:null,correctValue:q.type==='boolean'?q.correctValue:null,expectedAnswer:q.type==='short'||q.type==='fill'?q.answer:null,points:Number(q.points??1),isCorrect:q.type==='choice'?answers[String(index)]?.choiceId===q.correctIndex:q.type==='boolean'?answers[String(index)]===q.correctValue:q.type==='fill'?!!answers[String(index)]&&normalizeFillAnswer(answers[String(index)])===normalizeFillAnswer(q.answer):null,manualScore:Object.hasOwn(manualScores,String(index))?manualScores[String(index)]:null,explanation:q.explanation||''}));
-   return send(res,200,{submission:{id:row.id,studentName:row.student_name,className:row.class_name,submittedAt:row.submitted_at,elapsedSeconds:row.elapsed_seconds,autoScore:row.auto_score,manualScore:row.manual_score,maxScore:row.max_score,status:row.status,questions}});
+   const events=await db('sc_exam_events','select=event_type,created&submission_id='+eq(row.id)+'&order=created.desc&limit=200');
+   return send(res,200,{submission:{id:row.id,studentName:row.student_name,className:row.class_name,submittedAt:row.submitted_at,elapsedSeconds:row.elapsed_seconds,autoScore:row.auto_score,manualScore:row.manual_score,maxScore:row.max_score,status:row.status,questions,events,activity:summarizeActivity(events)}});
   }
   if(action==='results'&&method==='POST'&&submissionId&&gradeAction==='grade'){
    if(!existing)throw new ApiError(404,'لینک آزمون پیدا نشد.');
