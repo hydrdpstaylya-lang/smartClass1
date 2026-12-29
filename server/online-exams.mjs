@@ -199,11 +199,43 @@ export function onlineExams(db) {
         return done({ok: true, active: body.active});
       }
       if (action === 'results' && req.method === 'GET' && !submissionId) {
-        if (!existing) return done({results: [], total: 0});
+        if (!existing) return done({results: [], total: 0, active: [], analysis: []});
         const rows = db.prepare(
           "SELECT id,student_name,class_name,submitted_at,auto_score,manual_score,max_score,status,elapsed_seconds FROM exam_submissions WHERE publication_id=? AND status<>'in_progress' ORDER BY submitted_at DESC LIMIT 300"
         ).all(existing.id);
-        return done({results: rows, total: rows.length});
+        const activeRows = db.prepare(
+          "SELECT id,student_name,class_name,started_at,last_activity FROM exam_submissions WHERE publication_id=? AND submitted_at IS NULL ORDER BY last_activity DESC LIMIT 300"
+        ).all(existing.id);
+        const allEvents = db.prepare('SELECT submission_id,event_type,created FROM exam_events WHERE publication_id=? ORDER BY created DESC LIMIT 10000').all(existing.id);
+        const eventsByAttempt = new Map();
+        for (const event of allEvents) {
+          const bucket = eventsByAttempt.get(event.submission_id) || [];
+          bucket.push(event);
+          eventsByAttempt.set(event.submission_id, bucket);
+        }
+        const activityFor = id => summarizeActivity(eventsByAttempt.get(id) || []);
+        const results = rows.map(row => ({...row, activity: activityFor(row.id)}));
+        const active = activeRows.map(row => ({...row, activity: activityFor(row.id)}));
+        const exam = JSON.parse(existing.exam_body || examRow.body);
+        const answerRows = db.prepare("SELECT answers FROM exam_submissions WHERE publication_id=? AND status<>'in_progress' ORDER BY submitted_at DESC LIMIT 300").all(existing.id);
+        const analysis = exam.questions.map((question, index) => {
+          let answered = 0, correct = 0;
+          for (const row of answerRows) {
+            const answers = JSON.parse(row.answers || '{}');
+            const answer = answers[String(index)];
+            const hasAnswer = question.type === 'choice'
+              ? !!answer && Number.isInteger(answer.choiceId)
+              : question.type === 'boolean' ? typeof answer === 'boolean'
+              : typeof answer === 'string' && answer.trim().length > 0;
+            if (hasAnswer) answered++;
+            if (question.type === 'choice' && answer?.choiceId === question.correctIndex) correct++;
+            if (question.type === 'boolean' && answer === question.correctValue) correct++;
+            if (question.type === 'fill' && hasAnswer && normalizeFillAnswer(answer) === normalizeFillAnswer(question.answer)) correct++;
+          }
+          return {index, prompt: question.prompt, type: question.type, skill: question.skill || '', submitted: answerRows.length, answered, correct,
+            accuracy: question.type === 'short' ? null : Math.round(correct / Math.max(1, answerRows.length) * 100)};
+        });
+        return done({results, total: results.length, active, analysis});
       }
       if (action === 'results' && req.method === 'GET' && submissionId && !gradeAction) {
         if (!existing) fail(404, 'لینک آزمون پیدا نشد.');
@@ -230,12 +262,13 @@ export function onlineExams(db) {
           manualScore: Object.hasOwn(manualScores, String(index)) ? manualScores[String(index)] : null,
           explanation: q.explanation || ''
         }));
+        const events = db.prepare('SELECT event_type,created FROM exam_events WHERE submission_id=? ORDER BY created DESC LIMIT 200').all(row.id);
         return done({
           submission: {
             id: row.id, studentName: row.student_name, className: row.class_name,
             submittedAt: row.submitted_at, elapsedSeconds: row.elapsed_seconds,
             autoScore: row.auto_score, manualScore: row.manual_score, maxScore: row.max_score,
-            status: row.status, questions
+            status: row.status, questions, events, activity: summarizeActivity(events)
           }
         });
       }
