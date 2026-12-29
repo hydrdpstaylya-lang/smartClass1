@@ -206,7 +206,7 @@ async function publicRoute(req,res,path){
 export async function exams(req,res,path){
  if(path.startsWith('/exams/'))return await publicRoute(req,res,path);
  const u=await requireUser(req,['teacher','admin']),method=req.method;
- const recordingPlay=path.match(new RegExp('^/exam-recordings/([0-9a-f-]{36})/play-url
+ const recordingPlay=path.match(/^\/exam-recordings\/([0-9a-f-]{36})\/play-url$/);
  if(recordingPlay&&method==='GET'){
   const id=recordingPlay[1];
   const rows=await db('sc_exam_recordings','select=id,publication_id,storage_path,status&id='+eq(id)+'&limit=1');
@@ -216,7 +216,7 @@ export async function exams(req,res,path){
   const url=await createRecordingDownloadUrl(row.storage_path,600);
   return send(res,200,{url,expiresIn:600});
  }
- const recordingDelete=path.match(new RegExp('^/exam-recordings/([0-9a-f-]{36})
+ const recordingDelete=path.match(/^\/exam-recordings\/([0-9a-f-]{36})$/);
  if(recordingDelete&&method==='DELETE'){
   const id=recordingDelete[1];
   const rows=await db('sc_exam_recordings','select=id,publication_id,storage_path&id='+eq(id)+'&limit=1');
