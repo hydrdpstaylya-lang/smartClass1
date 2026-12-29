@@ -25,6 +25,7 @@ const publicPublication = p => ({
   shuffleQuestions: !!p.shuffle_questions,
   shuffleOptions: !!p.shuffle_options,
   showResults: !!p.show_results,
+  integrityMonitoring: !!p.integrity_monitoring,
   startsAt: p.start_at || null,
   endsAt: p.end_at || null,
   active: !!p.active,
@@ -97,7 +98,7 @@ export function onlineExams(db) {
     "owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, code TEXT NOT NULL UNIQUE," +
     "duration_minutes INTEGER NOT NULL DEFAULT 0, shuffle_questions INTEGER NOT NULL DEFAULT 0," +
     "shuffle_options INTEGER NOT NULL DEFAULT 0, show_results INTEGER NOT NULL DEFAULT 1," +
-    "start_at INTEGER, end_at INTEGER, exam_body TEXT, active INTEGER NOT NULL DEFAULT 1," +
+    "start_at INTEGER, end_at INTEGER, exam_body TEXT, integrity_monitoring INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1," +
     "created INTEGER NOT NULL, updated INTEGER NOT NULL);" +
     "CREATE INDEX IF NOT EXISTS exam_publications_owner ON exam_publications(owner, updated);" +
     "CREATE TABLE IF NOT EXISTS exam_submissions(" +
@@ -107,12 +108,16 @@ export function onlineExams(db) {
     "presentation TEXT NOT NULL, answers TEXT NOT NULL DEFAULT '{}', manual_scores TEXT NOT NULL DEFAULT '{}'," +
     "auto_score REAL NOT NULL DEFAULT 0, manual_score REAL NOT NULL DEFAULT 0, max_score INTEGER NOT NULL," +
     "status TEXT NOT NULL DEFAULT 'in_progress', elapsed_seconds INTEGER NOT NULL DEFAULT 0);" +
-    "CREATE INDEX IF NOT EXISTS exam_submissions_publication ON exam_submissions(publication_id, submitted_at);"
+    "CREATE INDEX IF NOT EXISTS exam_submissions_publication ON exam_submissions(publication_id, submitted_at);" +
+    "CREATE TABLE IF NOT EXISTS exam_integrity_events(" +
+    "id TEXT PRIMARY KEY, publication_id TEXT NOT NULL REFERENCES exam_publications(id) ON DELETE CASCADE," +
+    "submission_id TEXT NOT NULL REFERENCES exam_submissions(id) ON DELETE CASCADE," +
+    "event_type TEXT NOT NULL CHECK(event_type IN ('tab_hidden','window_blur')), occurred_at INTEGER NOT NULL);" +
+    "CREATE INDEX IF NOT EXISTS exam_integrity_submission ON exam_integrity_events(submission_id, occurred_at);"
   );
   const publicationColumns = db.prepare('PRAGMA table_info(exam_publications)').all();
-  if (!publicationColumns.some(column => column.name === 'exam_body')) {
-    db.exec('ALTER TABLE exam_publications ADD COLUMN exam_body TEXT');
-  }
+  if (!publicationColumns.some(column => column.name === 'exam_body')) db.exec('ALTER TABLE exam_publications ADD COLUMN exam_body TEXT');
+  if (!publicationColumns.some(column => column.name === 'integrity_monitoring')) db.exec('ALTER TABLE exam_publications ADD COLUMN integrity_monitoring INTEGER NOT NULL DEFAULT 0');
 
   const loadPublication = (code) => {
     const row = db.prepare(
@@ -154,14 +159,14 @@ export function onlineExams(db) {
         const now = Date.now();
         if (existing) {
           db.prepare(
-            'UPDATE exam_publications SET duration_minutes=?,shuffle_questions=?,shuffle_options=?,show_results=?,start_at=?,end_at=?,exam_body=?,active=1,updated=? WHERE id=? AND owner=?'
-          ).run(duration, body.shuffleQuestions ? 1 : 0, body.shuffleOptions ? 1 : 0, body.showResults === false ? 0 : 1, startsAt, endsAt, examRow.body, now, existing.id, user.id);
+            'UPDATE exam_publications SET duration_minutes=?,shuffle_questions=?,shuffle_options=?,show_results=?,start_at=?,end_at=?,exam_body=?,integrity_monitoring=?,active=1,updated=? WHERE id=? AND owner=?'
+          ).run(duration, body.shuffleQuestions ? 1 : 0, body.shuffleOptions ? 1 : 0, body.showResults === false ? 0 : 1, startsAt, endsAt, examRow.body, body.integrityMonitoring ? 1 : 0, now, existing.id, user.id);
         } else {
           let code = codeOf();
           for (let tries = 0; tries < 4 && db.prepare('SELECT 1 FROM exam_publications WHERE code=?').get(code); tries++) code = codeOf();
           db.prepare(
-            'INSERT INTO exam_publications(id,exam_id,owner,code,duration_minutes,shuffle_questions,shuffle_options,show_results,start_at,end_at,exam_body,active,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,1,?,?)'
-          ).run(randomUUID(), examId, user.id, code, duration, body.shuffleQuestions ? 1 : 0, body.shuffleOptions ? 1 : 0, body.showResults === false ? 0 : 1, startsAt, endsAt, examRow.body, now, now);
+            'INSERT INTO exam_publications(id,exam_id,owner,code,duration_minutes,shuffle_questions,shuffle_options,show_results,start_at,end_at,exam_body,integrity_monitoring,active,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)'
+          ).run(randomUUID(), examId, user.id, code, duration, body.shuffleQuestions ? 1 : 0, body.shuffleOptions ? 1 : 0, body.showResults === false ? 0 : 1, startsAt, endsAt, examRow.body, body.integrityMonitoring ? 1 : 0, now, now);
         }
         const publication = db.prepare('SELECT * FROM exam_publications WHERE exam_id=? AND owner=?').get(examId, user.id);
         return done({publication: publicPublication(publication), url: '/take-exam/?code=' + publication.code});
@@ -182,7 +187,9 @@ export function onlineExams(db) {
       if (action === 'results' && req.method === 'GET' && !submissionId) {
         if (!existing) return done({results: [], total: 0});
         const rows = db.prepare(
-          "SELECT id,student_name,class_name,submitted_at,auto_score,manual_score,max_score,status,elapsed_seconds FROM exam_submissions WHERE publication_id=? AND status<>'in_progress' ORDER BY submitted_at DESC LIMIT 300"
+          "SELECT s.id,s.student_name,s.class_name,s.submitted_at,s.auto_score,s.manual_score,s.max_score,s.status,s.elapsed_seconds," +
+          "(SELECT count(*) FROM exam_integrity_events i WHERE i.submission_id=s.id) AS integrity_events " +
+          "FROM exam_submissions s WHERE s.publication_id=? AND s.status<>'in_progress' ORDER BY s.submitted_at DESC LIMIT 300"
         ).all(existing.id);
         return done({results: rows, total: rows.length});
       }
@@ -193,6 +200,7 @@ export function onlineExams(db) {
         const exam = JSON.parse(existing.exam_body || examRow.body);
         const answers = JSON.parse(row.answers || '{}');
         const manualScores = JSON.parse(row.manual_scores || '{}');
+        const integrityEvents = db.prepare('SELECT event_type,occurred_at FROM exam_integrity_events WHERE submission_id=? ORDER BY occurred_at ASC LIMIT 500').all(row.id);
         const questions = exam.questions.map((q, index) => ({
           index, type: q.type, prompt: q.prompt, skill: q.skill || '', cognitiveLevel: q.cognitiveLevel || 'apply',
           answer: q.type === 'choice' ? answers[String(index)]?.choiceId ?? null : answers[String(index)] ?? '',
@@ -216,7 +224,7 @@ export function onlineExams(db) {
             id: row.id, studentName: row.student_name, className: row.class_name,
             submittedAt: row.submitted_at, elapsedSeconds: row.elapsed_seconds,
             autoScore: row.auto_score, manualScore: row.manual_score, maxScore: row.max_score,
-            status: row.status, questions
+            status: row.status, integrityEvents, questions
           }
         });
       }
@@ -243,7 +251,7 @@ export function onlineExams(db) {
       return done({error: 'مسیر نتیجهٔ آزمون پیدا نشد.'}, 404);
     }
 
-    const publicMatch = path.match(/^\/api\/exams\/([A-Z0-9]{8})(?:\/(start|submit|attempt))?$/);
+    const publicMatch = path.match(/^\/api\/exams\/([A-Z0-9]{8})(?:\/(start|submit|attempt|integrity))?$/);
     if (!publicMatch) return false;
     const [, rawCode, action] = publicMatch;
     const publicationRow = loadPublication(rawCode.toUpperCase());
@@ -253,7 +261,8 @@ export function onlineExams(db) {
       title: publicationRow.exam_title, subject: publicationRow.exam_subject, grade: publicationRow.exam_grade,
       count: publicExam.questions.length, durationMinutes: publicationRow.duration_minutes,
       startsAt: publicationRow.start_at || null, endsAt: publicationRow.end_at || null,
-      state: status, showResults: !!publicationRow.show_results
+      state: status, showResults: !!publicationRow.show_results,
+      integrityMonitoring: !!publicationRow.integrity_monitoring
     };
     const studentToken = String(req.headers['x-exam-attempt'] || '');
     const attempt = studentToken.length >= 30 && studentToken.length <= 120
@@ -304,6 +313,29 @@ export function onlineExams(db) {
       db.prepare('UPDATE exam_submissions SET answers=? WHERE id=? AND submitted_at IS NULL')
         .run(JSON.stringify(scored.cleanAnswers), attempt.id);
       return done({ok: true, savedAt: now});
+    }
+    if (action === 'integrity' && req.method === 'POST') {
+      if (!attempt) fail(401, 'جلسهٔ آزمون معتبر نیست.');
+      if (!publicationRow.integrity_monitoring) fail(403, 'گزارش تمرکز برای این آزمون فعال نیست.');
+      if (attempt.submitted_at) fail(409, 'آزمون ثبت نهایی شده است.');
+      const now = Date.now();
+      if (attempt.deadline_at && now > attempt.deadline_at + 60000) fail(410, 'مهلت آزمون پایان یافته است.');
+      rate.check('exam-integrity:' + (req.socket.remoteAddress || 'unknown'), 30);
+      const body = await readJSON(req, 2000);
+      const allowed = new Set(['tab_hidden','window_blur']);
+      const events = Array.isArray(body.events) ? body.events : [body.type];
+      if (!events.length || events.length > 3 || events.some(type => !allowed.has(type))) fail(400, 'نوع رخداد تمرکز معتبر نیست.');
+      const insert = db.prepare(
+        'INSERT INTO exam_integrity_events(id,publication_id,submission_id,event_type,occurred_at) ' +
+        'SELECT ?,?,?,?,? WHERE NOT EXISTS (' +
+        'SELECT 1 FROM exam_integrity_events WHERE submission_id=? AND event_type=? AND occurred_at>?)'
+      );
+      let accepted = 0;
+      for (const type of events) {
+        const result = insert.run(randomUUID(), publicationRow.id, attempt.id, type, now, attempt.id, type, now - 4000);
+        accepted += result.changes;
+      }
+      return done({ok: true, accepted, recordedAt: now}, 202);
     }
     if (action === 'submit' && req.method === 'POST') {
       rate.check('exam-submit:' + (req.socket.remoteAddress || 'unknown'), 18);
