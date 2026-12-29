@@ -153,3 +153,13 @@ dialog::backdrop{background:#142b4866}
 .source-upload{display:inline-flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid #dfe7f0;border-radius:10px;background:#fff;color:#294a69;font-size:11px;cursor:pointer}
 .source-upload input{max-width:210px;font:inherit;font-size:10px}
 .source-file-status{display:block;color:#71869b;font-size:10px;line-height:1.9;margin:8px 0}
+
+.integrity-policy-note{margin:0 0 15px;padding:10px 13px;border:1px solid #e4e9e2;border-radius:9px;background:#f8faf6;color:#788879;font-size:10px;line-height:2}
+.integrity-meta{display:block;color:#708579;font-size:10px;margin-top:3px}
+.integrity-flag{display:block;color:#916c37;font-size:10px;margin-top:4px}
+.integrity-report{margin:18px 0 22px;padding:16px 18px;border:1px solid #dfe8de;border-radius:12px;background:#f8faf6;color:#546a58}
+.integrity-report>b{display:block;font-size:12px;margin-bottom:7px}
+.integrity-report p{font-size:11px;line-height:2}
+.integrity-report small{display:block;color:#879384;font-size:10px;line-height:2;margin-top:6px}
+.integrity-report ul{margin:10px 0 0;padding-right:20px;font-size:10px;color:#718174}
+.integrity-report .integrity-flag{margin-top:8px;color:#946d35}
