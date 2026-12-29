@@ -387,3 +387,47 @@ test('heartbeat cannot update a submitted exam attempt',async()=>{
   );
  }finally{state.db.close();}
 });
+
+
+test('exam recordings archive is restricted to educators and hides private storage paths',async()=>{
+ const state=setup();
+ try{
+  const adminId=state.db.prepare("INSERT INTO users(username,name,salt,password,role,active) VALUES(?,?,?,?,?,1)").run(
+   'admin_test','مدیر آزمایشی','salt','password-hash','admin'
+  ).lastInsertRowid;
+  const adminToken='admin-session-token-that-is-long-enough';
+  state.db.prepare('INSERT INTO sessions(token,user,expires) VALUES(?,?,?)').run(digest(adminToken),adminId,Date.now()+600000);
+
+  const base='/api/teacher-exams/'+examId;
+  const published=await invoke(state.route,base+'/publish','POST',{durationMinutes:0,integrityMonitoring:true},state.token);
+  const publicPath='/api/exams/'+published.data.publication.code;
+  const started=await invoke(state.route,publicPath+'/start','POST',{studentName:'دانش‌آموز نمونه',className:'هفتم الف'});
+  const recordingId='223e4567-e89b-42d3-a456-426614174000';
+  state.db.prepare(
+   'INSERT INTO exam_recordings(id,publication_id,submission_id,storage_path,mime_type,size_bytes,duration_seconds,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)'
+  ).run(recordingId,published.data.publication.id,started.data.submissionId||state.db.prepare('SELECT id FROM exam_submissions WHERE publication_id=?').get(published.data.publication.id).id,'private/session-1.webm','video/webm',4096,30,'ready',Date.now());
+
+  const teacherList=await invoke(state.route,'/api/exam-recordings','GET',undefined,state.token);
+  assert.equal(teacherList.status,200);
+  assert.equal(teacherList.data.total,1);
+  assert.equal(teacherList.data.recordings[0].studentName,'دانش‌آموز نمونه');
+  assert.equal(teacherList.data.recordings[0].examTitle,'آزمون آزمایشی');
+  assert.equal('storagePath' in teacherList.data.recordings[0],false);
+  assert.equal('signedUrl' in teacherList.data.recordings[0],false);
+
+  const adminList=await invoke(state.route,'/api/exam-recordings','GET',undefined,adminToken);
+  assert.equal(adminList.status,200);
+  assert.equal(adminList.data.total,1);
+
+  await assert.rejects(
+   ()=>invoke(state.route,'/api/exam-recordings','GET',undefined,state.studentToken),
+   error=>error&&error.status===403
+  );
+  await assert.rejects(
+   ()=>invoke(state.route,'/api/exam-recordings','GET'),
+   error=>error&&error.status===401
+  );
+ }finally{
+  state.db.close();
+ }
+});
