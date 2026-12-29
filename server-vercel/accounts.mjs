@@ -53,6 +53,39 @@ export async function account(req,res,path){const method=req.method;
  }
  if(path==='/account/logout'&&method==='POST') {const raw=cookieSession(req);if(raw)await db('sc_sessions','token_hash='+eq(hash(raw)),'DELETE');setSessionCookie(res,'',0);return send(res,200,{ok:true})}
  const u=await requireUser(req);
+ if(path==='/account/raiva'&&method==='GET'){
+  const rows=await db('sc_raiva_workspace','select=workspace,revision&user_id='+eq(u.id)+'&limit=1');
+  return send(res,200,{workspace:rows[0]?.workspace||null,revision:rows[0]?.revision||0});
+ }
+ if(path==='/account/raiva'&&method==='PUT'){
+  const b=await input(req,320000),w=b?.workspace;
+  if(!w||typeof w!=='object'||Array.isArray(w)||!Array.isArray(w.threads)||w.threads.length>30)throw new ApiError(400,'ساختار تاریخچهٔ رایوا معتبر نیست.');
+  const cleanThreads=w.threads.map(t=>{
+   if(!t||typeof t!=='object'||typeof t.id!=='string'||!/^[-a-zA-Z0-9_]{1,80}$/.test(t.id)||typeof t.title!=='string'||t.title.length>100||!Array.isArray(t.messages)||t.messages.length>100||!Number.isFinite(t.updated))throw new ApiError(400,'یکی از گفت‌وگوهای رایوا معتبر نیست.');
+   const messages=t.messages.map(m=>{
+    if(!m||typeof m!=='object'||typeof m.id!=='string'||!/^[-a-zA-Z0-9_]{1,80}$/.test(m.id)||!['user','assistant'].includes(m.role)||typeof m.content!=='string'||m.content.length>12000||!Number.isFinite(m.at)||!Array.isArray(m.sources)||m.sources.length>10||m.sources.some(s=>typeof s!=='string'||s.length>240))throw new ApiError(400,'یکی از پیام‌های رایوا معتبر نیست.');
+    const item={id:m.id,role:m.role,content:m.content,sources:m.sources,at:m.at};
+    if(m.attachment&&typeof m.attachment==='object'&&typeof m.attachment.name==='string'&&m.attachment.name.length<=80&&['image/jpeg','image/png','image/webp','application/pdf'].includes(m.attachment.type))item.attachment={name:m.attachment.name,type:m.attachment.type};
+    return item;
+   });
+   return{id:t.id,title:t.title,updated:t.updated,messages};
+  });
+  const clean={threads:cleanThreads,activeId:typeof w.activeId==='string'&&cleanThreads.some(t=>t.id===w.activeId)?w.activeId:(cleanThreads[0]?.id||''),selectedModel:typeof w.selectedModel==='string'?w.selectedModel.slice(0,256):'',voice:w.voice==='farid'?'farid':'dilara'};
+  if(Buffer.byteLength(JSON.stringify(clean),'utf8')>290000)throw new ApiError(413,'حجم تاریخچهٔ رایوا زیاد است؛ چند گفت‌وگوی قدیمی را حذف کن.');
+  const old=await db('sc_raiva_workspace','select=revision&user_id='+eq(u.id)+'&limit=1');
+  const current=old[0]?.revision||0,revision=b?.revision;
+  if(!Number.isInteger(revision)||revision!==current)throw new ApiError(409,'تاریخچهٔ رایوا در دستگاه دیگری تغییر کرده است؛ دوباره همگام‌سازی کن.');
+  const timestamp=new Date().toISOString();
+  if(old.length){
+   const updated=await db('sc_raiva_workspace','user_id='+eq(u.id)+'&revision='+eq(current),'PATCH',{workspace:clean,revision:current+1,updated_at:timestamp});
+   if(!updated.length)throw new ApiError(409,'تاریخچهٔ رایوا هم‌زمان در دستگاه دیگری تغییر کرده است.');
+   return send(res,200,{ok:true,revision:current+1});
+  }
+  if(revision!==0)throw new ApiError(409,'نسخهٔ تاریخچهٔ رایوا معتبر نیست.');
+  try{await db('sc_raiva_workspace','','POST',{user_id:u.id,workspace:clean,revision:1,updated_at:timestamp});}
+  catch(e){if(e.status===409)throw new ApiError(409,'تاریخچهٔ رایوا در دستگاه دیگری ساخته شده است.');throw e;}
+  return send(res,200,{ok:true,revision:1});
+ }
  if(path==='/account/phone'&&method==='POST'){
   const b=await input(req,4000),phone=normalizePhone(b?.phone);
   if(!phone)throw new ApiError(400,'شماره تلفن معتبر نیست؛ آن را با پیش‌شماره کشور وارد کن.');
