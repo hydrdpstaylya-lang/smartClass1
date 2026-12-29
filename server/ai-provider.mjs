@@ -4,6 +4,11 @@ export const OLLAMA_FAST_MODE='fast-fa-final-v3'
 export const OLLAMA_STANDARD_MODE='standard-fa-final-v3'
 export const OPENROUTER_MODEL='nvidia/nemotron-3-ultra-550b-a55b:free'
 export const CLOUDFLARE_MODEL='@cf/qwen/qwen3.8-27b'
+export const CLOUDFLARE_MODELS=[
+ {id:'@cf/qwen/qwen3.8-27b',name:'Qwen 3.8 27B',supportsFiles:true},
+ {id:'@cf/google/gemma-4-26b-a4b-it',name:'Gemma 4 26B',supportsFiles:true},
+ {id:'@cf/zai-org/glm-4.7-flash',name:'GLM 4.7 Flash',supportsFiles:false}
+]
 export const CLOUDFLARE_MODE='cloudflare-fa-v1'
 export const OPENROUTER_MODE='openrouter-fa-v1'
 export function ollamaRuntime(model){
@@ -28,8 +33,8 @@ export function aiProvider(env={}){
   const accountId=String(env.CLOUDFLARE_ACCOUNT_ID||'').trim()
   if(!/^[a-fA-F0-9]{32}$/.test(accountId))error='شناسهٔ حساب Cloudflare باید Account ID با ۳۲ نویسه باشد.'
   else if(!/^[!-~]{20,4096}$/.test(apiKey))error='توکن Workers AI را کامل وارد کن.'
-  else if(model!==CLOUDFLARE_MODEL)error='این اتصال برای مدل آزمایش‌شدهٔ Qwen در Cloudflare تنظیم شده است.'
-  endpoint=`https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${CLOUDFLARE_MODEL}`
+  else if(!CLOUDFLARE_MODELS.some(m=>m.id===model))error='مدل انتخاب‌شده در فهرست مجاز Cloudflare نیست.'
+  endpoint=`https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${model}`
  }
  if(id==='groq'){style='chat';endpoint='https://api.groq.com/openai/v1/chat/completions'}
  if(id==='openrouter'){
@@ -52,17 +57,30 @@ export function aiProvider(env={}){
 }
 
 
-// Return only providers whose credentials and model configuration are valid.
-// Never expose credentials to the browser.
+// Return only configured model choices. Credentials are never exposed to the browser.
 export function availableAIProviders(env={}) {
- const ids=['cloudflare','anthropic','openai','gapgpt','avalai','groq','openrouter'];
- return ids.map(id=>aiProvider({...env,AI_PROVIDER:id}))
-  .filter(p=>p.configured)
-  .map(p=>({
-   id:p.id,
+ const choices=[];
+ for(const modelInfo of CLOUDFLARE_MODELS){
+  const p=aiProvider({...env,AI_PROVIDER:'cloudflare',CLOUDFLARE_MODEL:modelInfo.id});
+  if(p.configured)choices.push({
+   key:'cloudflare|'+modelInfo.id,
+   provider:'cloudflare',
+   label:'Cloudflare',
+   model:modelInfo.id,
+   name:modelInfo.name,
+   supportsFiles:modelInfo.supportsFiles
+  });
+ }
+ for(const id of ['anthropic','openai','gapgpt','avalai','groq','openrouter']){
+  const p=aiProvider({...env,AI_PROVIDER:id});
+  if(p.configured)choices.push({
+   key:id+'|'+p.model,
+   provider:id,
    label:p.label,
    model:p.model,
-   name:p.id==='cloudflare'?'Qwen 3.8 27B':p.id==='anthropic'?'Claude':p.id==='openai'?'OpenAI':p.id==='openrouter'?'OpenRouter':p.label,
-   supportsFiles:['cloudflare','anthropic','openai'].includes(p.id)||(p.id==='avalai'&&p.style==='responses')
-  }));
+   name:id==='anthropic'?'Claude':id==='openai'?'OpenAI':id==='openrouter'?'OpenRouter':p.label,
+   supportsFiles:['anthropic','openai'].includes(id)||(id==='avalai'&&p.style==='responses')
+  });
+ }
+ return choices;
 }
