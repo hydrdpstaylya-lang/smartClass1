@@ -45,6 +45,11 @@ function presentationFor(exam, publication) {
     return item;
   });
 }
+function normalizeFillAnswer(value) {
+  return String(value ?? '').normalize('NFKC').toLocaleLowerCase('fa')
+    .replace(/[ي]/g, 'ی').replace(/[ك]/g, 'ک').replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[\s\p{P}]+/gu, ' ').trim();
+}
 function scoreFor(exam, answers) {
   let autoScore = 0;
   let shortCount = 0;
@@ -58,11 +63,16 @@ function scoreFor(exam, answers) {
       } else {
         cleanAnswers[String(index)] = null;
       }
-    } else {
-      shortCount++;
-      const value = typeof raw === 'string' ? raw.trim() : '';
-      if (value.length > 2000) fail(400, 'پاسخ کوتاه بیش از اندازه طولانی است.');
+    } else if (question.type === 'boolean') {
+      const value = typeof raw === 'boolean' ? raw : object(raw) && typeof raw.value === 'boolean' ? raw.value : null;
       cleanAnswers[String(index)] = value;
+      if (value !== null && value === question.correctValue) autoScore++;
+    } else {
+      const value = typeof raw === 'string' ? raw.trim() : '';
+      if (value.length > 2000) fail(400, 'پاسخ بیش از اندازه طولانی است.');
+      cleanAnswers[String(index)] = value;
+      if (question.type === 'fill' && value && normalizeFillAnswer(value) === normalizeFillAnswer(question.answer)) autoScore++;
+      if (question.type === 'short') shortCount++;
     }
   });
   return {autoScore, shortCount, cleanAnswers};
@@ -185,10 +195,11 @@ export function onlineExams(db) {
         const manualScores = JSON.parse(row.manual_scores || '{}');
         const questions = exam.questions.map((q, index) => ({
           index, type: q.type, prompt: q.prompt,
-          answer: q.type === 'choice' ? answers[String(index)]?.choiceId ?? null : answers[String(index)] || '',
+          answer: q.type === 'choice' ? answers[String(index)]?.choiceId ?? null : answers[String(index)] ?? '',
           options: q.type === 'choice' ? q.options : null,
           correctIndex: q.type === 'choice' ? q.correctIndex : null,
-          expectedAnswer: q.type === 'short' ? q.answer : null,
+          correctValue: q.type === 'boolean' ? q.correctValue : null,
+          expectedAnswer: q.type === 'short' || q.type === 'fill' ? q.answer : null,
           manualScore: Object.hasOwn(manualScores, String(index)) ? manualScores[String(index)] : null,
           explanation: q.explanation || ''
         }));
