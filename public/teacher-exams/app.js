@@ -265,15 +265,17 @@ async function openSubmission(id){
     const correct=options[q.correctIndex]||'';
     row.append(elem('p',{text:'پاسخ دانش‌آموز: '+chosen}));
     row.append(elem('p',{class:'correct-answer',text:'پاسخ درست: '+correct}));
+    row.append(elem('small',{class:'muted',text:q.isCorrect?'پاسخ دانش‌آموز صحیح است.':'پاسخ دانش‌آموز نادرست است.'}));
    }else if(q.type==='boolean'){
     const chosen=q.answer===true?'درست':q.answer===false?'نادرست':'بدون پاسخ';
     const correct=q.correctValue===true?'درست':'نادرست';
     row.append(elem('p',{text:'پاسخ دانش‌آموز: '+chosen}));
     row.append(elem('p',{class:'correct-answer',text:'پاسخ درست: '+correct}));
+    row.append(elem('small',{class:'muted',text:q.isCorrect?'پاسخ دانش‌آموز صحیح است.':'پاسخ دانش‌آموز نادرست است.'}));
    }else if(q.type==='fill'){
     row.append(elem('p',{text:'پاسخ دانش‌آموز: '+(q.answer||'بدون پاسخ')}));
     row.append(elem('p',{class:'correct-answer',text:'پاسخ مورد انتظار: '+q.expectedAnswer}));
-    row.append(elem('small',{class:'muted',text:'این سؤال به‌صورت خودکار تصحیح شده است.'}));
+    row.append(elem('small',{class:'muted',text:q.isCorrect?'پاسخ جای خالی صحیح است.':'پاسخ جای خالی نادرست است.'}));
    }else{
     shortCount++;
     row.append(elem('p',{text:'پاسخ دانش‌آموز: '+(q.answer||'بدون پاسخ')}));
@@ -334,7 +336,7 @@ function renderBankList(){
   const check=elem('input',{type:'checkbox',checked:bankSelected.has(item.id)});
   check.onchange=()=>{if(check.checked)bankSelected.add(item.id);else bankSelected.delete(item.id);renderBankList();};
   const textBox=elem('span',{class:'bank-question-text'});
-  textBox.append(elem('b',{text:item.question.prompt}),elem('small',{text:(item.subject||'بدون درس')+' · پایهٔ '+fa(item.grade)+' · '+(item.question.type==='choice'?'چهارگزینه‌ای':'پاسخ کوتاه')}));
+  textBox.append(elem('b',{text:item.question.prompt}),elem('small',{text:(item.subject||'بدون درس')+' · پایهٔ '+fa(item.grade)+' · '+(typeLabels[item.question.type]||item.question.type)}));
   label.append(check,textBox);
   const remove=elem('button',{class:'text-button',text:'حذف',type:'button'});
   remove.setAttribute('aria-label','حذف سؤال '+item.question.prompt);
