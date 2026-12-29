@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#12263f">
+  <meta name="description" content="شرکت در آزمون آنلاین SmartClass">
+  <title>آزمون آنلاین | SmartClass</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="بازگشت به اسمارت‌کلس">
+      <span class="brand-mark">S</span>
+      <span><b dir="ltr">SmartClass</b><small>سامانهٔ آزمون آنلاین</small></span>
+    </a>
+    <a class="back-link" href="/">بازگشت به اسمارت‌کلس <span aria-hidden="true">↗</span></a>
+  </header>
+
+  <main class="shell">
+    <section class="intro">
+      <span class="eyebrow"><i></i> ارزیابی امن و آنلاین</span>
+      <h1>آزمونت را با آرامش <em>شروع کن.</em></h1>
+      <p>کد آزمون را وارد کن، مشخصاتت را بنویس و با تمرکز به سؤال‌ها پاسخ بده.</p>
+    </section>
+
+    <section class="card join-card" id="join-card">
+      <div class="section-title">
+        <span class="step">۱</span>
+        <div><h2>ورود به آزمون</h2><p>کد هشت‌رقمی را از آموزگارت دریافت کن.</p></div>
+      </div>
+      <form id="lookup-form" class="lookup-form">
+        <label class="field">کد آزمون
+          <div class="code-row">
+            <input id="exam-code" name="code" inputmode="latin" autocomplete="off" maxlength="8" placeholder="مثلاً A1B2C3D4" required>
+            <button class="button primary" type="submit" id="load-button">بررسی کد</button>
+          </div>
+        </label>
+      </form>
+      <p id="notice" class="notice" role="status" hidden></p>
+
+      <section id="exam-summary" class="exam-summary" hidden>
+        <div class="summary-label">آزمون پیدا شد</div>
+        <h2 id="exam-title"></h2>
+        <p id="exam-meta"></p>
+        <div id="exam-state" class="state-line"></div>
+        <form id="candidate-form" class="candidate-form">
+          <div class="field-grid">
+            <label class="field">نام و نام خانوادگی
+              <input id="student-name" name="studentName" autocomplete="name" maxlength="80" placeholder="نام خود را وارد کن" required>
+            </label>
+            <label class="field">کلاس (اختیاری)
+              <input id="class-name" name="className" maxlength="50" placeholder="مثلاً هفتم الف">
+            </label>
+          </div>
+          <p class="privacy-note">نامی که وارد می‌کنی برای آموزگار نمایش داده می‌شود. رمز یا اطلاعات شخصی دیگری وارد نکن.</p>
+          <button class="button primary start-button" type="submit" id="start-button">شروع آزمون <span>←</span></button>
+        </form>
+      </section>
+    </section>
+
+    <section id="exam-panel" class="card exam-panel" hidden>
+      <header class="exam-header">
+        <div>
+          <span class="eyebrow">آزمون در حال برگزاری</span>
+          <h2 id="active-title"></h2>
+          <p id="active-meta"></p>
+        </div>
+        <div class="timer-wrap"><small>زمان باقی‌مانده</small><strong id="timer">--:--</strong></div>
+      </header>
+      <div class="progress-track"><span id="progress-bar"></span></div>
+      <div class="exam-layout">
+        <aside class="question-sidebar">
+          <b>فهرست سؤال‌ها</b>
+          <p>برای رفتن به هر سؤال، شمارهٔ آن را انتخاب کن.</p>
+          <div id="question-nav" class="question-nav"></div>
+          <div class="legend"><span class="legend-dot answered"></span> پاسخ داده‌شده <span class="legend-dot"></span> بدون پاسخ</div>
+        </aside>
+        <section class="question-area">
+          <div class="question-topline"><span id="question-counter"></span><span id="question-kind"></span></div>
+          <h3 id="question-prompt"></h3>
+          <div id="answer-area" class="answer-area"></div>
+          <div class="question-actions">
+            <button class="button" type="button" id="previous-button">سؤال قبلی</button>
+            <button class="button primary" type="button" id="next-button">سؤال بعدی <span>←</span></button>
+          </div>
+        </section>
+      </div>
+      <div class="submit-strip">
+        <span id="answered-count">۰ از ۰ سؤال پاسخ داده شده</span>
+        <button class="button submit-button" type="button" id="submit-button">ثبت نهایی پاسخ‌ها</button>
+      </div>
+    </section>
+
+    <section id="result-panel" class="card result-panel" hidden aria-live="polite">
+      <div class="result-icon">✓</div>
+      <span class="eyebrow">ثبت پاسخ‌ها کامل شد</span>
+      <h2 id="result-title">آزمون با موفقیت ثبت شد.</h2>
+      <p id="result-message"></p>
+      <div id="result-score" class="result-score" hidden></div>
+      <a class="button primary" href="/">بازگشت به اسمارت‌کلس</a>
+    </section>
+  </main>
+  <footer class="footer"><span dir="ltr">SmartClass</span> · یادگیری، سنجش و پیشرفت</footer>
+</body>
+</html>
