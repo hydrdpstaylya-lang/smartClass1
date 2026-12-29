@@ -36,7 +36,7 @@ function presentationFor(exam, publication) {
   if (publication.shuffle_questions) order = shuffle(order);
   return order.map(index => {
     const question = exam.questions[index];
-    const item = {id: index, type: question.type, prompt: question.prompt};
+    const item = {id: index, type: question.type, prompt: question.prompt, skill: question.skill || '', cognitiveLevel: question.cognitiveLevel || 'apply'};
     if (question.type === 'choice') {
       let options = question.options.map((label, optionId) => ({id: optionId, label}));
       if (publication.shuffle_options) options = shuffle(options);
