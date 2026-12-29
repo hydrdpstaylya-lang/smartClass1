@@ -70,14 +70,16 @@ test('teacher publishes an exam; student starts, submits, and receives safe resu
    answers:{'0':{type:'choice',choiceId:1},'1':'۴ + ۴ + ۴'}
   },started.data.attemptToken);
   assert.equal(autosaved.status,200);
-  const hiddenOne=await invoke(state.route,publicPath+'/event','POST',{type:'tab_hidden'},started.data.attemptToken);
-  const hiddenTwo=await invoke(state.route,publicPath+'/event','POST',{type:'tab_hidden'},started.data.attemptToken);
-  const hiddenThree=await invoke(state.route,publicPath+'/event','POST',{type:'tab_hidden'},started.data.attemptToken);
+  const hiddenOne=await invoke(state.route,publicPath+'/event','POST',{type:'tab_hidden',eventId:'tab-hidden-evt-0001'},started.data.attemptToken);
+  const hiddenTwo=await invoke(state.route,publicPath+'/event','POST',{type:'tab_hidden',eventId:'tab-hidden-evt-0002'},started.data.attemptToken);
+  const hiddenThree=await invoke(state.route,publicPath+'/event','POST',{type:'tab_hidden',eventId:'tab-hidden-evt-0003'},started.data.attemptToken);
+  const duplicate=await invoke(state.route,publicPath+'/event','POST',{type:'tab_hidden',eventId:'tab-hidden-evt-0003'},started.data.attemptToken);
   assert.equal(hiddenThree.status,200);
   assert.equal(hiddenThree.data.integrity.tabHiddenCount,3);
   assert.equal(hiddenThree.data.integrity.needsTeacherReview,true);
-  await invoke(state.route,publicPath+'/event','POST',{type:'connection_lost'},started.data.attemptToken);
-  await invoke(state.route,publicPath+'/event','POST',{type:'connection_restored'},started.data.attemptToken);
+  assert.equal(duplicate.data.integrity.tabHiddenCount,3,'retries with the same event id must not be counted twice');
+  await invoke(state.route,publicPath+'/event','POST',{type:'connection_lost',eventId:'connection-lost-evt-0001'},started.data.attemptToken);
+  await invoke(state.route,publicPath+'/event','POST',{type:'connection_restored',eventId:'connection-restored-0001'},started.data.attemptToken);
   const restored=await invoke(state.route,publicPath+'/attempt','GET',undefined,started.data.attemptToken);
   assert.equal(restored.data.answers['1'],'۴ + ۴ + ۴');
   assert.equal('__integrity' in restored.data.answers,false);
