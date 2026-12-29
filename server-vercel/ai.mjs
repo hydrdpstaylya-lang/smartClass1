@@ -94,7 +94,8 @@ export async function aiRoute(req,res,path){
  if(exam)await requireUser(req,['teacher','admin']);else await requireAIAccess(req);
  const b=await input(req,5_500_000);
  let spec;if(exam)spec=validateSpec(b);
- const out=await callAI(exam?examRequest(spec):b,exam,exam?undefined:b.provider,exam?undefined:b.model);
+ if(exam&&((b.provider&&!b.model)||(!b.provider&&b.model)))throw new ApiError(400,'برای انتخاب مدل، شناسهٔ ارائه‌دهنده و مدل باید با هم ارسال شوند.');
+ const out=await callAI(exam?examRequest(spec):b,exam,b.provider,b.model);
  if(exam)return send(res,200,{exam:parseExam(out.text,spec),model:out.model,provider:out.provider});
  return send(res,200,out);
 }
