@@ -98,6 +98,12 @@ export function teacherExams(db){
     if(body.revision!==record.revision)fail(409,'این آزمون در جای دیگری تغییر کرده است؛ نسخهٔ ذخیره‌شده را دوباره باز کن.');
     const update=db.prepare('UPDATE teacher_exams SET title=?,subject=?,grade=?,count=?,body=?,revision=revision+1,updated=? WHERE id=? AND owner=? AND revision=?').run(exam.title,exam.subject,exam.grade,exam.count,JSON.stringify(exam),now,record.id,user.id,body.revision);
     if(!update.changes)fail(409,'آزمون تغییر کرده است؛ نسخهٔ ذخیره‌شده را دوباره باز کن.');
+    // Keep published student attempts tied to the exact question set they received.
+    // Editing a published exam closes its link in both the local and Vercel backends.
+    const publication=db.prepare('SELECT id,active FROM exam_publications WHERE exam_id=? AND owner=?').get(record.id,user.id);
+    if(publication?.active){
+     db.prepare('UPDATE exam_publications SET active=0,updated=? WHERE id=? AND owner=?').run(now,publication.id,user.id);
+    }
     return done({id:record.id,revision:record.revision+1});
    }
    if(db.prepare('SELECT count(*) AS n FROM teacher_exams WHERE owner=?').get(user.id).n>=200)fail(409,'ظرفیت ۲۰۰ آزمون ذخیره‌شده پر شده است؛ یک آزمون قدیمی را حذف کن.');
