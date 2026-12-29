@@ -45,7 +45,7 @@ export function aiModelsRoute(req,res){
  const configured=String(process.env.AI_PROVIDER||'').trim().toLowerCase();
  return send(res,200,{models,active:models.some(m=>m.id===configured)?configured:(models[0]?.id||'')});
 }
-function xmlEscape(value){return String(value).replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');}
+function xmlEscape(value){return Array.from(String(value)).filter(ch=>{const code=ch.charCodeAt(0);return code===9||code===10||code===13||code>=32;}).join('').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');}
 export async function speechRoute(req,res){
  limit(req);
  await requireAIAccess(req);
