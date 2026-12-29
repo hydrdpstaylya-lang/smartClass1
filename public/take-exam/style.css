@@ -126,3 +126,17 @@ input:focus,textarea:focus{border-color:#85a9d0;box-shadow:0 0 0 3px #dceaf9}
 .question-skill{margin:-15px 0 18px;color:#7b8da0;font-size:10px;line-height:1.8}
 
 .integrity-disclosure{border-color:#e4e9f1;background:#f7f9fc;color:#52677f;line-height:1.9}
+
+
+/* Consent-based screen recording status */
+.recording-disclosure{background:#f4f7fb;border:1px solid #dfe7f0;border-right:3px solid #5b86ad;border-radius:10px;padding:10px 12px;line-height:2;color:#566b83}
+.recording-panel{display:flex;align-items:center;justify-content:space-between;gap:18px;margin:12px 0 18px;padding:15px 17px;border:1px solid #dce5ef;border-radius:14px;background:#f8fafc}
+.recording-panel-copy{min-width:0}
+.recording-panel-copy>b{display:block;color:#26496b;font-size:12px;margin-bottom:4px}
+.recording-panel-copy>p{margin:0;color:#7a8a9b;font-size:10px;line-height:2}
+.recording-panel-actions{display:flex;align-items:center;gap:12px;flex-shrink:0}
+.recording-active-indicator{display:inline-flex;align-items:center;gap:8px;padding:8px 11px;border:1px solid #f1caca;border-radius:20px;background:#fff0f0;color:#ad3737;font-size:10px;font-weight:800;white-space:nowrap}
+.recording-active-indicator i{width:9px;height:9px;border-radius:50%;background:#d94343;box-shadow:0 0 0 4px #d9434322;animation:recording-pulse 1.3s infinite}
+@keyframes recording-pulse{0%,100%{opacity:1;box-shadow:0 0 0 4px #d9434322}50%{opacity:.55;box-shadow:0 0 0 7px #d9434312}}
+#recording-status.failed{color:#a65b48}
+@media(max-width:620px){.recording-panel{align-items:flex-start;flex-direction:column;gap:12px}.recording-panel-actions{width:100%;justify-content:space-between}.recording-panel-actions .button{width:100%}.recording-active-indicator{margin-right:auto}}
