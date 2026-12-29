@@ -297,7 +297,23 @@ export function onlineExams(db) {
       const maxScore = publicExam.questions.reduce((sum, question) => sum + Number(question.points ?? 1), 0);
       db.prepare('INSERT INTO exam_submissions(id,publication_id,access_hash,student_name,class_name,started_at,deadline_at,presentation,max_score,status) VALUES(?,?,?,?,?,?,?,?,?,?)')
         .run(id, publicationRow.id, digest(token), studentName, className, now, deadlineAt, JSON.stringify(presentation), maxScore, 'in_progress');
+      db.prepare('UPDATE exam_submissions SET last_activity=? WHERE id=?').run(now, id);
       return done({attemptToken: token, startedAt: now, deadlineAt, exam: {...metadata, questions: presentation}}, 201);
+    }
+    if (action === 'event' && req.method === 'POST') {
+      if (!attempt) fail(401, 'جلسهٔ آزمون پیدا نشد؛ کد را دوباره وارد کن.');
+      if (attempt.submitted_at) fail(409, 'آزمون قبلاً ثبت نهایی شده است.');
+      const body = await readJSON(req, 2000);
+      const eventType = body.eventType;
+      if (!activityTypes.has(eventType)) fail(400, 'نوع رویداد آزمون معتبر نیست.');
+      rate.check('exam-activity:' + (req.socket.remoteAddress || 'unknown'), 90);
+      const now = Date.now();
+      db.prepare('UPDATE exam_submissions SET last_activity=? WHERE id=? AND submitted_at IS NULL').run(now, attempt.id);
+      if (eventType !== 'heartbeat') {
+        db.prepare('INSERT INTO exam_events(id,publication_id,submission_id,event_type,created) VALUES(?,?,?,?,?)')
+          .run(randomUUID(), publicationRow.id, attempt.id, eventType, now);
+      }
+      return done({ok: true, savedAt: now});
     }
     if (action === 'attempt' && req.method === 'GET') {
       if (!attempt) fail(401, 'جلسهٔ آزمون پیدا نشد؛ کد را دوباره وارد کن.');
@@ -320,8 +336,8 @@ export function onlineExams(db) {
       const body = await readJSON(req, 30000);
       if (!object(body.answers)) fail(400, 'ساختار پاسخ‌ها معتبر نیست.');
       const scored = scoreFor(publicExam, body.answers);
-      db.prepare('UPDATE exam_submissions SET answers=? WHERE id=? AND submitted_at IS NULL')
-        .run(JSON.stringify(scored.cleanAnswers), attempt.id);
+      db.prepare('UPDATE exam_submissions SET answers=?,last_activity=? WHERE id=? AND submitted_at IS NULL')
+        .run(JSON.stringify(scored.cleanAnswers), now, attempt.id);
       return done({ok: true, savedAt: now});
     }
     if (action === 'submit' && req.method === 'POST') {
@@ -335,8 +351,8 @@ export function onlineExams(db) {
       const scored = scoreFor(publicExam, body.answers);
       const elapsed = Math.max(0, Math.min(86400, Math.floor((now - attempt.started_at) / 1000)));
       const status = scored.shortCount ? 'needs_review' : 'graded';
-      db.prepare('UPDATE exam_submissions SET submitted_at=?,answers=?,auto_score=?,manual_score=0,manual_scores=?,status=?,elapsed_seconds=? WHERE id=? AND submitted_at IS NULL')
-        .run(now, JSON.stringify(scored.cleanAnswers), scored.autoScore, '{}', status, elapsed, attempt.id);
+      db.prepare('UPDATE exam_submissions SET submitted_at=?,answers=?,auto_score=?,manual_score=0,manual_scores=?,status=?,elapsed_seconds=?,last_activity=? WHERE id=? AND submitted_at IS NULL')
+        .run(now, JSON.stringify(scored.cleanAnswers), scored.autoScore, '{}', status, elapsed, now, attempt.id);
       const updated = db.prepare('SELECT * FROM exam_submissions WHERE id=?').get(attempt.id);
       return done({ok: true, submitted: true, result: studentResult(updated, publicationRow)});
     }
