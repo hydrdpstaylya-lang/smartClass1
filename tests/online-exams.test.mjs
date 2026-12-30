@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {accounts} from '../server/accounts.mjs';
 import {teacherExams} from '../server/teacher-exams.mjs';
@@ -470,5 +471,17 @@ test('private recording storage helpers use signed upload, signed download, and 
   globalThis.fetch=originalFetch;
   if(originalUrl===undefined)delete process.env.SUPABASE_URL;else process.env.SUPABASE_URL=originalUrl;
   if(originalKey===undefined)delete process.env.SUPABASE_SERVICE_ROLE_KEY;else process.env.SUPABASE_SERVICE_ROLE_KEY=originalKey;
+ }
+});
+
+
+test('standalone exam-recording migration uses the same private 5 MiB bucket limit as full setup',()=>{
+ const dedicated=readFileSync(new URL('../database/exam-recordings.sql',import.meta.url),'utf8');
+ const fullSetup=readFileSync(new URL('../database/setup.sql',import.meta.url),'utf8');
+ for(const sql of [dedicated,fullSetup]){
+  assert.match(sql,/values\\s*\\(\\s*'exam-recordings'\\s*,\\s*'exam-recordings'\\s*,\\s*false\\s*,\\s*5242880\\s*,/i);
+  assert.match(sql,/file_size_limit\\s*=\\s*excluded\\.file_size_limit/i);
+  assert.match(sql,/public\\s*=\\s*false/i);
+  assert.doesNotMatch(sql,/104857600/);
  }
 });
