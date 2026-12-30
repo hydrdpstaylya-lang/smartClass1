@@ -483,7 +483,7 @@ test('private exam recordings use signed direct uploads, signed playback, and se
   const path='sessions/publication/attempt/demo.webm';
   const upload=await createRecordingUploadSession(path);
   assert.deepEqual(upload,{
-   endpoint:'https://unit-test-project.storage.supabase.co/storage/v1/upload/resumable',
+   endpoint:'https://unit-test-project.supabase.co/storage/v1/object/upload/sign/exam-recordings/sessions/publication/attempt/demo.webm?token=signed-upload-token',
    token:'signed-upload-token'
   });
   const downloadUrl=await createRecordingDownloadUrl(path,600);
