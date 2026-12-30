@@ -9,17 +9,18 @@
       content="اسمارت‌کلس (SmartClass Pro)، سامانه یادگیری تعاملی با درس‌های آموزشی، مسیر یادگیری شخصی، آزمایشگاه مجازی و ابزارهای هوشمند برای دانش‌آموزان و آموزگاران."
     />
     <meta name="robots" content="index, follow, max-image-preview:large" />
-    <link rel="canonical" href="https://smart-class1.vercel.app/" />
+    <link rel="canonical" href="https://smartclass-mirror.pages.dev/" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="manifest" href="/manifest.webmanifest" />
 
     <script>
       (() => {
-        const canonicalHost = "smart-class1.vercel.app";
+        const canonicalHost = "smartclass-mirror.pages.dev";
         const host = window.location.hostname.toLowerCase();
-        const isVercelAlias = host.endsWith(".vercel.app") && host !== canonicalHost;
-        const isHostedMirror = host.endsWith(".pages.dev") || host.endsWith(".github.io");
-        if (!isVercelAlias && !isHostedMirror) return;
+        const isVercelAlias = host.endsWith(".vercel.app");
+        const isOtherPagesProject = host.endsWith(".pages.dev") && host !== canonicalHost;
+        const isHostedMirror = isVercelAlias || isOtherPagesProject || host.endsWith(".github.io");
+        if (!isHostedMirror) return;
 
         let path = window.location.pathname;
         if (host.endsWith(".github.io")) {
@@ -43,10 +44,10 @@
       property="og:description"
       content="درس‌های آموزشی، مسیر یادگیری شخصی، آزمایشگاه مجازی و ابزارهای هوشمند برای دانش‌آموزان و آموزگاران."
     />
-    <meta property="og:url" content="https://smart-class1.vercel.app/" />
+    <meta property="og:url" content="https://smartclass-mirror.pages.dev/" />
     <meta
       property="og:image"
-      content="https://smart-class1.vercel.app/app-icon-512.png"
+      content="https://smartclass-mirror.pages.dev/app-icon-512.png"
     />
 
     <title>اسمارت‌کلس | SmartClass Pro – کلاس هوشمند و یادگیری تعاملی</title>
@@ -57,7 +58,7 @@
         "@type": "WebSite",
         "name": "اسمارت‌کلس",
         "alternateName": "SmartClass Pro",
-        "url": "https://smart-class1.vercel.app/"
+        "url": "https://smartclass-mirror.pages.dev/"
       }
     </script>
   </head>

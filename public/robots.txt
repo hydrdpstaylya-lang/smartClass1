@@ -7,4 +7,4 @@ Disallow: /admin-users/
 Disallow: /teacher-exams/
 Disallow: /messenger/
 
-Sitemap: https://smart-class1.vercel.app/sitemap.xml
+Sitemap: https://smartclass-mirror.pages.dev/sitemap.xml
