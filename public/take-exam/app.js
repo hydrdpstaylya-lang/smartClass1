@@ -9,6 +9,7 @@ const state = {
   deadlineAt: null,
   current: 0,
   submitting: false,
+  finalizing: false,
   timer: null,
   saveTimer: null,
   saving: false,
@@ -54,7 +55,11 @@ async function api(path, options = {}) {
     keepalive: options.keepalive === true
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || 'ارتباط با سرور برقرار نشد.');
+  if (!response.ok) {
+    const error = new Error(data.error || 'ارتباط با سرور برقرار نشد.');
+    error.status = response.status;
+    throw error;
+  }
   return data;
 }
 function normalizedCode(value) {
@@ -110,7 +115,7 @@ $('lookup-form').addEventListener('submit', async event => {
   }
 });
 function sendExamHeartbeat() {
-  if (!state.attemptToken || state.submitting || !navigator.onLine || document.visibilityState !== 'visible') return;
+  if (!state.attemptToken || state.submitting || state.finalizing || !navigator.onLine || document.visibilityState !== 'visible') return;
   void api('/api/exams/' + state.code + '/heartbeat', {
     method: 'POST', token: state.attemptToken, body: {}, keepalive: true
   }).catch(() => {});
@@ -166,6 +171,10 @@ window.addEventListener('offline', () => recordIntegrityEvent('connection_lost')
 window.addEventListener('online', () => {
   recordIntegrityEvent('connection_restored');
   void flushIntegrityEvents();
+  if (state.attemptToken && !state.submitting && !state.finalizing) {
+    scheduleServerSave();
+    sendExamHeartbeat();
+  }
 });
 function chooseRecordingMimeType() {
   if (!window.MediaRecorder) return '';
@@ -271,7 +280,7 @@ async function uploadRecordingResumable(blob, mimeType) {
 function updateRecordingControls() {
   const panel = $('recording-panel');
   if (!panel) return;
-  const enabled = !!state.exam?.screenRecordingEnabled && !!state.attemptToken && !state.submitting;
+  const enabled = !!state.exam?.screenRecordingEnabled && !!state.attemptToken && !state.submitting && !state.finalizing;
   panel.hidden = !enabled;
   if (!enabled) return;
   const button = $('recording-start-button');
@@ -298,7 +307,7 @@ function updateRecordingControls() {
   }
 }
 async function requestScreenRecording() {
-  if (!state.exam?.screenRecordingEnabled || !state.attemptToken || state.submitting) return;
+  if (!state.exam?.screenRecordingEnabled || !state.attemptToken || state.submitting || state.finalizing) return;
   const mimeType = chooseRecordingMimeType();
   if (!navigator.mediaDevices?.getDisplayMedia || !mimeType) {
     setRecordingStatus('این مرورگر امکان ضبط صفحه را ندارد؛ آزمون بدون ضبط ادامه می‌یابد.', true);
@@ -474,8 +483,15 @@ async function restoreAttempt() {
     showExam();
     void flushIntegrityEvents();
     if (localIsNewer) scheduleServerSave();
-  } catch {
-    sessionStorage.removeItem(storageKey(state.code));
+  } catch (error) {
+    // Keep the local attempt and answers after network/server failures. Only an
+    // explicit invalid-session response makes the saved attempt unusable.
+    if (Number(error?.status) === 401) {
+      sessionStorage.removeItem(storageKey(state.code));
+      notice('جلسهٔ قبلی آزمون معتبر نیست؛ برای شروع دوباره با آموزگار هماهنگ کن.', true);
+    } else {
+      notice('اتصال برای بازیابی آزمون برقرار نشد. پاسخ‌های ذخیره‌شده روی این دستگاه حفظ شدند؛ اینترنت را وصل کن و دوباره کد آزمون را بررسی کن.', true);
+    }
   }
 }
 $('candidate-form').addEventListener('submit', async event => {
@@ -693,8 +709,12 @@ $('next-button').addEventListener('click', () => {
 });
 $('submit-button').addEventListener('click', () => void submitExam(false));
 async function submitExam(expired) {
-  if (state.submitting || !state.attemptToken) return;
+  if (state.submitting || state.finalizing || !state.attemptToken) return;
   if (!expired && !window.confirm('پاسخ‌ها ثبت نهایی شوند؟ پس از ثبت، امکان ویرایش وجود ندارد.')) return;
+  // Prevent duplicate submissions while pending autosaves and optional
+  // recording uploads are being finalized.
+  state.finalizing = true;
+  $('submit-button').disabled = true;
   clearTimeout(state.saveTimer);
   while (state.saving) await new Promise(resolve => setTimeout(resolve, 30));
   await saveAnswersToServer();
@@ -717,6 +737,8 @@ async function submitExam(expired) {
     $('submit-button').disabled = false;
   } finally {
     state.submitting = false;
+    state.finalizing = false;
+    updateRecordingControls();
   }
 }
 function startClock() {
