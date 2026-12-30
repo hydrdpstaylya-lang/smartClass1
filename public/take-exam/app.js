@@ -193,88 +193,19 @@ function encodeMetadataValue(value) {
   for (const byte of bytes) binary += String.fromCharCode(byte);
   return btoa(binary);
 }
-async function getTusOffset(uploadUrl) {
-  const response = await fetch(uploadUrl, {
-    method: 'HEAD',
-    headers: {'Tus-Resumable': '1.0.0'},
-    cache: 'no-store'
-  });
-  if (!response.ok) throw new Error('وضعیت بارگذاری قابل بازیابی نیست (HTTP ' + response.status + ').');
-  const offset = Number(response.headers.get('Upload-Offset'));
-  if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('پاسخ فضای ذخیره‌سازی برای ادامهٔ بارگذاری معتبر نیست.');
-  return offset;
-}
 async function uploadRecordingResumable(blob, mimeType) {
-  if (!state.recordingUploadUrl || !state.recordingUploadToken || !state.recordingUploadPath) {
-    throw new Error('نشانی یا مجوز امن بارگذاری کامل نیست؛ ضبط ذخیره نشد.');
+  if (!state.recordingUploadUrl || !state.recordingUploadPath) {
+    throw new Error('نشانی امن بارگذاری کامل نیست؛ ضبط ذخیره نشد.');
   }
-  const metadata = [
-    'bucketName ' + encodeMetadataValue('exam-recordings'),
-    'objectName ' + encodeMetadataValue(state.recordingUploadPath),
-    'contentType ' + encodeMetadataValue(mimeType)
-  ].join(',');
-  const created = await fetch(state.recordingUploadUrl, {
-    method: 'POST',
-    headers: {
-      'Tus-Resumable': '1.0.0',
-      'Upload-Length': String(blob.size),
-      'Upload-Metadata': metadata,
-      'x-signature': state.recordingUploadToken
-    },
+  const response = await fetch(state.recordingUploadUrl, {
+    method: 'PUT',
+    headers: {'Content-Type': mimeType, 'Cache-Control': 'no-store'},
+    body: blob,
     cache: 'no-store'
   });
-  if (!created.ok) {
-    const detail = (await created.text().catch(() => '')).slice(0, 140);
-    throw new Error('شروع بارگذاری امن ناموفق بود (HTTP ' + created.status + '). ' + detail);
-  }
-  const location = created.headers.get('Location');
-  if (!location) throw new Error('نشانی ادامهٔ بارگذاری از فضای ذخیره‌سازی دریافت نشد.');
-  const uploadUrl = new URL(location, state.recordingUploadUrl).toString();
-  const chunkSize = 6 * 1024 * 1024;
-  let offset = 0;
-  let failures = 0;
-  while (offset < blob.size) {
-    const end = Math.min(offset + chunkSize, blob.size);
-    try {
-      const response = await fetch(uploadUrl, {
-        method: 'PATCH',
-        headers: {
-          'Tus-Resumable': '1.0.0',
-          'Upload-Offset': String(offset),
-          'Content-Type': 'application/offset+octet-stream'
-        },
-        body: blob.slice(offset, end),
-        cache: 'no-store'
-      });
-      if (response.status === 409) {
-        const recoveredOffset = await getTusOffset(uploadUrl);
-        if (recoveredOffset < offset || recoveredOffset > blob.size) {
-          throw new Error('موقعیت ادامهٔ بارگذاری معتبر نیست.');
-        }
-        offset = recoveredOffset;
-        continue;
-      }
-      if (!response.ok) {
-        const error = new Error('ارسال بخش ویدئو ناموفق بود (HTTP ' + response.status + ').');
-        error.retryable = response.status === 408 || response.status === 429 || response.status >= 500;
-        throw error;
-      }
-      const nextOffset = Number(response.headers.get('Upload-Offset'));
-      if (!Number.isSafeInteger(nextOffset) || nextOffset <= offset || nextOffset > blob.size) {
-        throw new Error('تأیید دریافت بخش ویدئو از سرور معتبر نبود.');
-      }
-      offset = nextOffset;
-      failures = 0;
-      setRecordingStatus('بارگذاری امن ویدئو: ' + fa(Math.floor(offset / blob.size * 100)) + '٪');
-    } catch (error) {
-      if (error?.retryable === false) throw error;
-      failures++;
-      if (failures > 4) throw new Error('اتصال برای بارگذاری ویدئو پایدار نماند؛ پاسخ‌های آزمون جداگانه ذخیره می‌شوند.');
-      setRecordingStatus('اتصال ناپایدار شد؛ در حال ادامه از آخرین بخش دریافت‌شده…', true);
-      await new Promise(resolve => setTimeout(resolve, [1000, 2500, 5000, 8000][failures - 1]));
-      offset = await getTusOffset(uploadUrl);
-      if (offset > blob.size) throw new Error('موقعیت بارگذاری از اندازهٔ ویدئو بیشتر است.');
-    }
+  if (!response.ok) {
+    const detail = (await response.text().catch(() => '')).slice(0, 140);
+    throw new Error('ذخیرهٔ فایل ضبط‌شده ناموفق بود (HTTP ' + response.status + '). ' + detail);
   }
 }
 function updateRecordingControls() {
