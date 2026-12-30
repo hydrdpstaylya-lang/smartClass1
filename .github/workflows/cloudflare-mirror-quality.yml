@@ -11,6 +11,8 @@ on:
       - "tests/cloudflare-proxy.test.mjs"
       - "tests/cloudflare-deploy-workflow.test.mjs"
       - ".github/workflows/cloudflare-pages-deploy.yml"
+      - "tests/cloudflare-deploy-workflow.test.mjs"
+      - ".github/workflows/cloudflare-pages-deploy.yml"
       - "src/**"
       - "public/**"
       - "package.json"
