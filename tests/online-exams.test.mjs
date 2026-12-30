@@ -6,7 +6,7 @@ import {teacherExams} from '../server/teacher-exams.mjs';
 import {onlineExams} from '../server/online-exams.mjs';
 import {digest} from '../server/security.mjs';
 import {exams as vercelExams} from '../server-vercel/exams.mjs';
-import {createRecordingUploadUrl,createRecordingDownloadUrl,deleteRecordingObject} from '../server-vercel/db.mjs';
+import {createRecordingUploadSession,createRecordingDownloadUrl,deleteRecordingObject} from '../server-vercel/db.mjs';
 
 const examId='123e4567-e89b-42d3-a456-426614174000';
 const exam={
@@ -468,7 +468,7 @@ test('Vercel exam API module loads and exports its route handler',()=>{
  assert.equal(typeof vercelExams,'function');
 });
 
-test('private recording storage helpers use signed upload, signed download, and server-only delete',async()=>{
+test('private exam recordings use signed resumable uploads, signed playback, and server-only deletion',async()=>{
  const originalUrl=process.env.SUPABASE_URL,originalKey=process.env.SUPABASE_SERVICE_ROLE_KEY,originalFetch=globalThis.fetch;
  const requests=[];
  process.env.SUPABASE_URL='https://unit-test-project.supabase.co';
@@ -481,8 +481,11 @@ test('private recording storage helpers use signed upload, signed download, and 
  };
  try{
   const path='sessions/publication/attempt/demo.webm';
-  const uploadUrl=await createRecordingUploadUrl(path);
-  assert.equal(uploadUrl,'https://unit-test-project.supabase.co/storage/v1/object/upload/sign/exam-recordings/'+path+'?token=signed-upload-token');
+  const upload=await createRecordingUploadSession(path);
+  assert.deepEqual(upload,{
+   endpoint:'https://unit-test-project.storage.supabase.co/storage/v1/upload/resumable',
+   token:'signed-upload-token'
+  });
   const downloadUrl=await createRecordingDownloadUrl(path,600);
   assert.equal(downloadUrl,'https://unit-test-project.supabase.co/storage/v1/object/sign/exam-recordings/sessions/test.webm?token=short-lived');
   await deleteRecordingObject(path);
@@ -490,6 +493,7 @@ test('private recording storage helpers use signed upload, signed download, and 
   assert.equal(requests[0].method,'POST');
   assert.equal(requests[1].method,'POST');
   assert.equal(requests[2].method,'POST');
+  assert.ok(requests[0].url.endsWith('/storage/v1/object/upload/sign/exam-recordings/'+path));
   assert.ok(requests[2].url.endsWith('/storage/v1/object/remove/exam-recordings'));
   assert.ok(requests.every(item=>item.headers.apikey==='sb_secret_unit_test_only'));
   assert.ok(requests.every(item=>!('Authorization' in item.headers)));

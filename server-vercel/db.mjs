@@ -61,6 +61,16 @@ export async function createRecordingUploadUrl(path){
  if(!candidate)throw new ApiError(502,'نشانی بارگذاری امضاشده دریافت نشد.');
  return storageUrl(candidate);
 }
+export async function createRecordingUploadSession(path){
+ const encoded=storagePath(path);
+ const data=await storageRequest('object/upload/sign/exam-recordings/'+encoded,{method:'POST'});
+ if(typeof data.token!=='string'||!data.token)throw new ApiError(502,'نشانهٔ امن بارگذاری تکه‌ای دریافت نشد.');
+ const ref=new URL(supabaseBase()).hostname.split('.')[0];
+ return{
+  endpoint:`https://${ref}.storage.supabase.co/storage/v1/upload/resumable`,
+  token:data.token
+ };
+}
 export async function createRecordingDownloadUrl(path,expiresIn=600){
  const encoded=storagePath(path);
  const data=await storageRequest('object/sign/exam-recordings/'+encoded,{method:'POST',body:{expiresIn}});
