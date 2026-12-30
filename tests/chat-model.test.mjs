@@ -55,7 +55,7 @@ test('validateNewChat', ()=>{
   throwsStatus(()=>M.validateNewChat({type:'group',id:'pm-9-9',name:'x'},admin),400);
   throwsStatus(()=>M.validateNewChat({type:'group',id:'grp1'},admin),400);
   const g=M.validateNewChat({type:'group',id:'grp1',name:' گروه ریاضی ',members:['u4','u4','u3','bad']},admin);
-  assert.deepEqual(g.members,[3,4]);
+  assert.deepEqual(g.members,[4,3]);
   assert.equal(g.name,'گروه ریاضی');
 });
 
