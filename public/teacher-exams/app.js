@@ -273,7 +273,7 @@ function renderResults(items,active=[],analysis=[]){
  const totalFocusEvents=items.reduce((sum,item)=>sum+Number(item.integrity_events||0),0);
  const average=graded.length?graded.reduce((sum,item)=>sum+(Number(item.auto_score||0)+Number(item.manual_score||0))/Math.max(1,Number(item.max_score||0))*100,0)/graded.length:null;
  const metrics=elem('div',{class:'result-metrics'});
- for(const [label,value] of [['شرکت‌کنندگان ثبت‌نهایی',fa(items.length)],['نیازمند تصحیح',fa(pendingReview)],['رخدادهای تمرکز',fa(totalFocusEvents)],['میانگین نمرهٔ نهایی',average===null?'—':fa(Math.round(average))+'٪']]){
+ for(const [label,value] of [['شرکت‌کنندگان ثبت‌نهایی',fa(items.length)],['نیازمند تصحیح',fa(pendingReview)],['رویدادهای پایش',fa(totalFocusEvents)],['میانگین نمرهٔ نهایی',average===null?'—':fa(Math.round(average))+'٪']]){
   const card=elem('div',{class:'result-metric'});card.append(elem('small',{text:label}),elem('strong',{text:value}));metrics.append(card);
  }
  box.append(metrics);
@@ -292,7 +292,7 @@ function renderResults(items,active=[],analysis=[]){
   const activity=item.integrity_events||0;
   const meta=elem('div',{class:'live-student-meta'});
   meta.append(elem('span',{class:'live-event-count',text:'آخرین فعالیت: '+(age<60?fa(age)+' ثانیه پیش':fa(Math.floor(age/60))+' دقیقه پیش')}));
-  meta.append(elem('small',{class:'muted',text:fa(activity)+' رخداد تمرکز ثبت‌شده'}));
+  meta.append(elem('small',{class:'muted',text:fa(activity)+' رویداد پایش ثبت‌شده'}));
   row.append(info,meta);live.append(row);
  });
  box.append(live);
@@ -319,7 +319,7 @@ function renderResults(items,active=[],analysis=[]){
   const row=elem('article',{class:'online-result-row'});
   const info=elem('div',{class:'online-result-info'});
   info.append(elem('b',{text:item.student_name}),elem('small',{text:(item.class_name||'بدون نام کلاس')+' · '+(item.submitted_at?new Date(item.submitted_at).toLocaleString('fa-IR'):'ثبت شده')}));
-  if(Number(item.integrity_events||0)>0)info.append(elem('small',{class:'integrity-count',text:fa(item.integrity_events)+' رخداد تمرکز ثبت‌شده'}));
+  if(Number(item.integrity_events||0)>0)info.append(elem('small',{class:'integrity-count',text:fa(item.integrity_events)+' رویداد پایش ثبت‌شده'}));
   const score=elem('span',{class:'online-result-score',text:item.status==='needs_review'?'نیازمند تصحیح':fa(Number(item.auto_score||0)+Number(item.manual_score||0))+' از '+fa(item.max_score)});
   const open=elem('button',{class:'button small',text:'بررسی پاسخ‌ها',type:'button'});
   open.onclick=()=>void openSubmission(item.id);
@@ -361,9 +361,10 @@ async function openSubmission(id){
   integrityCard.append(elem('b',{text:'گزارش تمرکز آزمون'}));
   integrityCard.append(elem('p',{text:integrityEvents.length?('مجموع '+fa(integrityEvents.length)+' رخداد ثبت شده است؛ این گزارش به‌تنهایی اثبات تقلب نیست.'):'هیچ رخداد تمرکزی ثبت نشده است.'}));
   if(integrityEvents.length){
-   integrityCard.append(elem('small',{text:'پنهان‌شدن تب: '+fa(eventCounts.tab_hidden||0)+' · خارج‌شدن پنجره از حالت فعال: '+fa(eventCounts.window_blur||0)}));
+   integrityCard.append(elem('small',{text:'پنهان‌شدن تب: '+fa(eventCounts.tab_hidden||0)+' · خروج پنجره از حالت فعال: '+fa(eventCounts.window_blur||0)}));
+   integrityCard.append(elem('small',{text:'قطع اتصال: '+fa(eventCounts.connection_lost||0)+' · بازگشت اتصال: '+fa(eventCounts.connection_restored||0)}));
    const eventList=elem('ul',{class:'integrity-event-list'});
-   for(const event of integrityEvents){const label=event.event_type==='tab_hidden'?'تب آزمون پنهان شد':'پنجره از حالت فعال خارج شد';eventList.append(elem('li',{text:label+' · '+new Date(Number(event.occurred_at)).toLocaleString('fa-IR')}));}
+   for(const event of integrityEvents){const label=event.event_type==='tab_hidden'?'تب آزمون پنهان شد':event.event_type==='window_blur'?'پنجره از حالت فعال خارج شد':event.event_type==='connection_lost'?'اتصال اینترنت قطع شد':event.event_type==='connection_restored'?'اتصال اینترنت بازگشت':'رویداد پایش';eventList.append(elem('li',{text:label+' · '+new Date(Number(event.occurred_at)).toLocaleString('fa-IR')}));}
    integrityCard.append(eventList);
   }
   box.append(integrityCard);

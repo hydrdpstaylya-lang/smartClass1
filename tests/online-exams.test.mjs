@@ -302,7 +302,7 @@ test('weighted question points are applied to auto-score, manual grade, and fina
  }finally{state.db.close();}
 });
 
-test('integrity monitoring records only disclosed focus events for enabled exams',async()=>{
+test('integrity monitoring records only disclosed focus and connectivity events for enabled exams',async()=>{
  const state=setup();
  try{
   const base='/api/teacher-exams/'+examId;
@@ -315,14 +315,41 @@ test('integrity monitoring records only disclosed focus events for enabled exams
   assert.equal(first.status,202);assert.equal(first.data.accepted,1);
   const duplicate=await invoke(state.route,publicPath+'/integrity','POST',{type:'tab_hidden'},started.data.attemptToken);
   assert.equal(duplicate.status,202);assert.equal(duplicate.data.accepted,0);
+  const disconnected=await invoke(state.route,publicPath+'/integrity','POST',{type:'connection_lost'},started.data.attemptToken);
+  assert.equal(disconnected.status,202);assert.equal(disconnected.data.accepted,1);
+  const reconnected=await invoke(state.route,publicPath+'/integrity','POST',{type:'connection_restored'},started.data.attemptToken);
+  assert.equal(reconnected.status,202);assert.equal(reconnected.data.accepted,1);
   await assert.rejects(()=>invoke(state.route,publicPath+'/integrity','POST',{type:'screenshot'},started.data.attemptToken),error=>error&&error.status===400);
   const submitted=await invoke(state.route,publicPath+'/submit','POST',{answers:{'0':{type:'choice',choiceId:1},'1':'۴ + ۴ + ۴'}},started.data.attemptToken);
   assert.equal(submitted.status,200);
   const results=await invoke(state.route,base+'/results','GET',undefined,state.token);
-  assert.equal(results.data.results[0].integrity_events,1);
+  assert.equal(results.data.results[0].integrity_events,3);
   const detail=await invoke(state.route,base+'/results/'+results.data.results[0].id,'GET',undefined,state.token);
-  assert.equal(detail.data.submission.integrityEvents.length,1);
-  assert.equal(detail.data.submission.integrityEvents[0].event_type,'tab_hidden');
+  assert.equal(detail.data.submission.integrityEvents.length,3);
+  assert.deepEqual(detail.data.submission.integrityEvents.map(event=>event.event_type),['tab_hidden','connection_lost','connection_restored']);
+ }finally{state.db.close();}
+});
+
+test('SQLite integrity migration preserves existing focus events and accepts connectivity events',async()=>{
+ const state=setup();
+ try{
+  const base='/api/teacher-exams/'+examId;
+  const published=await invoke(state.route,base+'/publish','POST',{durationMinutes:0,integrityMonitoring:true},state.token);
+  const publicPath='/api/exams/'+published.data.publication.code;
+  const started=await invoke(state.route,publicPath+'/start','POST',{studentName:'دانش‌آموز مهاجرتی'});
+  const publicationId=state.db.prepare('SELECT id FROM exam_publications WHERE code=?').get(published.data.publication.code).id;
+  const submissionId=state.db.prepare('SELECT id FROM exam_submissions WHERE publication_id=?').get(publicationId).id;
+  state.db.exec("DROP TABLE exam_integrity_events; CREATE TABLE exam_integrity_events(id TEXT PRIMARY KEY,publication_id TEXT NOT NULL REFERENCES exam_publications(id) ON DELETE CASCADE,submission_id TEXT NOT NULL REFERENCES exam_submissions(id) ON DELETE CASCADE,event_type TEXT NOT NULL CHECK(event_type IN ('tab_hidden','window_blur')),occurred_at INTEGER NOT NULL);");
+  state.db.prepare('INSERT INTO exam_integrity_events(id,publication_id,submission_id,event_type,occurred_at) VALUES(?,?,?,?,?)')
+   .run('legacy-integrity-event',publicationId,submissionId,'tab_hidden',Date.now()-10000);
+  onlineExams(state.db);
+  const preserved=state.db.prepare('SELECT event_type FROM exam_integrity_events WHERE id=?').get('legacy-integrity-event');
+  assert.equal(preserved.event_type,'tab_hidden');
+  const disconnected=await invoke(state.route,publicPath+'/integrity','POST',{type:'connection_lost'},started.data.attemptToken);
+  assert.equal(disconnected.status,202);
+  assert.equal(disconnected.data.accepted,1);
+  const eventTypes=state.db.prepare('SELECT event_type FROM exam_integrity_events WHERE submission_id=? ORDER BY occurred_at').all(submissionId).map(row=>row.event_type);
+  assert.deepEqual(eventTypes,['tab_hidden','connection_lost']);
  }finally{state.db.close();}
 });
 

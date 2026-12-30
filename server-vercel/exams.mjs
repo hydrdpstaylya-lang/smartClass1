@@ -131,7 +131,7 @@ async function publicRoute(req,res,path){
   if(attempt.submitted_at)fail(409,'آزمون ثبت نهایی شده است.');
   const now=Date.now();if(attempt.deadline_at&&now>attempt.deadline_at+60000)fail(410,'مهلت آزمون پایان یافته است.');
   limit(req,'integrity',30);
-  const b=await input(req,2000),allowed=new Set(['tab_hidden','window_blur']),events=Array.isArray(b.events)?b.events:[b.type];
+  const b=await input(req,2000),allowed=new Set(['tab_hidden','window_blur','connection_lost','connection_restored']),events=Array.isArray(b.events)?b.events:[b.type];
   if(!events.length||events.length>3||events.some(type=>!allowed.has(type)))fail(400,'نوع رخداد تمرکز معتبر نیست.');
   const existingEvents=await db('sc_exam_integrity_events','select=event_type,occurred_at&submission_id='+eq(attempt.id)+'&order=occurred_at.desc&limit=20');
   const recent=new Set(existingEvents.filter(event=>Number(event.occurred_at)>now-4000).map(event=>event.event_type));

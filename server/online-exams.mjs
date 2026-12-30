@@ -112,7 +112,7 @@ export function onlineExams(db) {
     "CREATE TABLE IF NOT EXISTS exam_integrity_events(" +
     "id TEXT PRIMARY KEY, publication_id TEXT NOT NULL REFERENCES exam_publications(id) ON DELETE CASCADE," +
     "submission_id TEXT NOT NULL REFERENCES exam_submissions(id) ON DELETE CASCADE," +
-    "event_type TEXT NOT NULL CHECK(event_type IN ('tab_hidden','window_blur')), occurred_at INTEGER NOT NULL);" +
+    "event_type TEXT NOT NULL CHECK(event_type IN ('tab_hidden','window_blur','connection_lost','connection_restored')), occurred_at INTEGER NOT NULL);" +
     "CREATE INDEX IF NOT EXISTS exam_integrity_submission ON exam_integrity_events(submission_id, occurred_at);" +
     "CREATE TABLE IF NOT EXISTS exam_recordings(" +
     "id TEXT PRIMARY KEY, publication_id TEXT NOT NULL REFERENCES exam_publications(id) ON DELETE CASCADE," +
@@ -123,6 +123,27 @@ export function onlineExams(db) {
     "created_at INTEGER NOT NULL, uploaded_at INTEGER);" +
     "CREATE INDEX IF NOT EXISTS exam_recordings_publication ON exam_recordings(publication_id, created_at DESC);"
   );
+  const integritySchema = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='exam_integrity_events'").get()?.sql || '';
+  if (!integritySchema.includes("'connection_lost'")) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.exec(
+        "CREATE TABLE exam_integrity_events_next(" +
+        "id TEXT PRIMARY KEY, publication_id TEXT NOT NULL REFERENCES exam_publications(id) ON DELETE CASCADE," +
+        "submission_id TEXT NOT NULL REFERENCES exam_submissions(id) ON DELETE CASCADE," +
+        "event_type TEXT NOT NULL CHECK(event_type IN ('tab_hidden','window_blur','connection_lost','connection_restored'))," +
+        "occurred_at INTEGER NOT NULL);" +
+        "INSERT INTO exam_integrity_events_next SELECT id,publication_id,submission_id,event_type,occurred_at FROM exam_integrity_events;" +
+        "DROP TABLE exam_integrity_events;" +
+        "ALTER TABLE exam_integrity_events_next RENAME TO exam_integrity_events;" +
+        "CREATE INDEX IF NOT EXISTS exam_integrity_submission ON exam_integrity_events(submission_id, occurred_at);"
+      );
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
   const submissionColumns = db.prepare('PRAGMA table_info(exam_submissions)').all();
   if (!submissionColumns.some(column => column.name === 'last_activity')) {
     db.exec('ALTER TABLE exam_submissions ADD COLUMN last_activity INTEGER NOT NULL DEFAULT 0');
@@ -374,7 +395,7 @@ export function onlineExams(db) {
       if (attempt.deadline_at && now > attempt.deadline_at + 60000) fail(410, 'مهلت آزمون پایان یافته است.');
       rate.check('exam-integrity:' + (req.socket.remoteAddress || 'unknown'), 30);
       const body = await readJSON(req, 2000);
-      const allowed = new Set(['tab_hidden','window_blur']);
+      const allowed = new Set(['tab_hidden','window_blur','connection_lost','connection_restored']);
       const events = Array.isArray(body.events) ? body.events : [body.type];
       if (!events.length || events.length > 3 || events.some(type => !allowed.has(type))) fail(400, 'نوع رخداد تمرکز معتبر نیست.');
       const insert = db.prepare(

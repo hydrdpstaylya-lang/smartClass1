@@ -14,6 +14,8 @@ const state = {
   saving: false,
   saveQueued: false,
   integrityLastSent: {},
+  pendingIntegrityEvents: [],
+  integritySending: false,
   heartbeatTimer: null,
   recorder: null,
   recordingStream: null,
@@ -120,20 +122,48 @@ function stopExamHeartbeat() {
   if (state.heartbeatTimer) clearInterval(state.heartbeatTimer);
   state.heartbeatTimer = null;
 }
+async function flushIntegrityEvents() {
+  if (state.integritySending || !state.attemptToken || !state.exam?.integrityMonitoring || !navigator.onLine || state.submitting) return;
+  state.integritySending = true;
+  try {
+    while (state.pendingIntegrityEvents.length && navigator.onLine && !state.submitting) {
+      const event = state.pendingIntegrityEvents[0];
+      try {
+        await api('/api/exams/' + state.code + '/integrity', {
+          method: 'POST', token: state.attemptToken, body: {type: event.type}, keepalive: true
+        });
+        state.pendingIntegrityEvents.shift();
+        saveLocalSession();
+      } catch {
+        break;
+      }
+    }
+  } finally {
+    state.integritySending = false;
+  }
+}
 function recordIntegrityEvent(type) {
   if (!state.attemptToken || !state.exam?.integrityMonitoring || state.submitting) return;
+  const allowed = new Set(['tab_hidden','window_blur','connection_lost','connection_restored']);
+  if (!allowed.has(type)) return;
   const now = Date.now();
   if (now - Number(state.integrityLastSent[type] || 0) < 4000) return;
   state.integrityLastSent[type] = now;
-  void api('/api/exams/' + state.code + '/integrity', {
-    method: 'POST', token: state.attemptToken, body: {type}, keepalive: true
-  }).catch(() => {});
+  state.pendingIntegrityEvents.push({type, at: now});
+  state.pendingIntegrityEvents = state.pendingIntegrityEvents.slice(-20);
+  saveLocalSession();
+  void flushIntegrityEvents();
 }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') recordIntegrityEvent('tab_hidden');
 });
 window.addEventListener('blur', () => {
   if (document.visibilityState !== 'hidden') recordIntegrityEvent('window_blur');
+});
+window.addEventListener('offline', () => recordIntegrityEvent('connection_lost'));
+window.addEventListener('online', () => {
+  recordIntegrityEvent('connection_restored');
+  void flushIntegrityEvents();
 });
 function chooseRecordingMimeType() {
   if (!window.MediaRecorder) return '';
@@ -320,7 +350,8 @@ function saveLocalSession() {
   try {
     sessionStorage.setItem(storageKey(state.code), JSON.stringify({
       token: state.attemptToken,
-      answers: state.answers
+      answers: state.answers,
+      pendingIntegrityEvents: state.pendingIntegrityEvents
     }));
   } catch {}
 }
@@ -330,6 +361,9 @@ async function restoreAttempt() {
   try {
     const result = await api('/api/exams/' + state.code + '/attempt', {token: saved.token});
     state.attemptToken = saved.token;
+    state.pendingIntegrityEvents = Array.isArray(saved.pendingIntegrityEvents)
+      ? saved.pendingIntegrityEvents.filter(event => event && ['tab_hidden','window_blur','connection_lost','connection_restored'].includes(event.type)).slice(-20)
+      : [];
     state.exam = result.exam;
     state.recordingExisting = result.recordingStatus || null;
     state.questions = result.exam.questions || [];
@@ -344,6 +378,7 @@ async function restoreAttempt() {
     }
     startClock();
     showExam();
+    void flushIntegrityEvents();
     if (localIsNewer) scheduleServerSave();
   } catch {
     sessionStorage.removeItem(storageKey(state.code));
@@ -366,6 +401,8 @@ $('candidate-form').addEventListener('submit', async event => {
       body: {studentName, className}
     });
     state.attemptToken = result.attemptToken;
+    state.pendingIntegrityEvents = [];
+    state.integrityLastSent = {};
     state.exam = result.exam;
     state.questions = result.exam.questions || [];
     state.deadlineAt = result.deadlineAt || null;
