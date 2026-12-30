@@ -27,8 +27,10 @@ const state = {
   recordingBytes: 0,
   recordingId: '',
   recordingUploadUrl: '',
+  recordingUploadToken: '',
+  recordingUploadPath: '',
   recordingExisting: null,
-  recordingMaxBytes: 5 * 1024 * 1024
+  recordingMaxBytes: 40 * 1024 * 1024
 };
 const storageKey = code => 'smartclass.online-exam.' + code;
 
@@ -176,6 +178,96 @@ function setRecordingStatus(message, failed = false) {
   box.textContent = message;
   box.classList.toggle('failed', failed);
 }
+function encodeMetadataValue(value) {
+  const bytes = new TextEncoder().encode(String(value));
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+async function getTusOffset(uploadUrl) {
+  const response = await fetch(uploadUrl, {
+    method: 'HEAD',
+    headers: {'Tus-Resumable': '1.0.0'},
+    cache: 'no-store'
+  });
+  if (!response.ok) throw new Error('وضعیت بارگذاری قابل بازیابی نیست (HTTP ' + response.status + ').');
+  const offset = Number(response.headers.get('Upload-Offset'));
+  if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('پاسخ فضای ذخیره‌سازی برای ادامهٔ بارگذاری معتبر نیست.');
+  return offset;
+}
+async function uploadRecordingResumable(blob, mimeType) {
+  if (!state.recordingUploadUrl || !state.recordingUploadToken || !state.recordingUploadPath) {
+    throw new Error('نشانی یا مجوز امن بارگذاری کامل نیست؛ ضبط ذخیره نشد.');
+  }
+  const metadata = [
+    'bucketName ' + encodeMetadataValue('exam-recordings'),
+    'objectName ' + encodeMetadataValue(state.recordingUploadPath),
+    'contentType ' + encodeMetadataValue(mimeType)
+  ].join(',');
+  const created = await fetch(state.recordingUploadUrl, {
+    method: 'POST',
+    headers: {
+      'Tus-Resumable': '1.0.0',
+      'Upload-Length': String(blob.size),
+      'Upload-Metadata': metadata,
+      'x-signature': state.recordingUploadToken
+    },
+    cache: 'no-store'
+  });
+  if (!created.ok) {
+    const detail = (await created.text().catch(() => '')).slice(0, 140);
+    throw new Error('شروع بارگذاری امن ناموفق بود (HTTP ' + created.status + '). ' + detail);
+  }
+  const location = created.headers.get('Location');
+  if (!location) throw new Error('نشانی ادامهٔ بارگذاری از فضای ذخیره‌سازی دریافت نشد.');
+  const uploadUrl = new URL(location, state.recordingUploadUrl).toString();
+  const chunkSize = 6 * 1024 * 1024;
+  let offset = 0;
+  let failures = 0;
+  while (offset < blob.size) {
+    const end = Math.min(offset + chunkSize, blob.size);
+    try {
+      const response = await fetch(uploadUrl, {
+        method: 'PATCH',
+        headers: {
+          'Tus-Resumable': '1.0.0',
+          'Upload-Offset': String(offset),
+          'Content-Type': 'application/offset+octet-stream'
+        },
+        body: blob.slice(offset, end),
+        cache: 'no-store'
+      });
+      if (response.status === 409) {
+        const recoveredOffset = await getTusOffset(uploadUrl);
+        if (recoveredOffset < offset || recoveredOffset > blob.size) {
+          throw new Error('موقعیت ادامهٔ بارگذاری معتبر نیست.');
+        }
+        offset = recoveredOffset;
+        continue;
+      }
+      if (!response.ok) {
+        const error = new Error('ارسال بخش ویدئو ناموفق بود (HTTP ' + response.status + ').');
+        error.retryable = response.status === 408 || response.status === 429 || response.status >= 500;
+        throw error;
+      }
+      const nextOffset = Number(response.headers.get('Upload-Offset'));
+      if (!Number.isSafeInteger(nextOffset) || nextOffset <= offset || nextOffset > blob.size) {
+        throw new Error('تأیید دریافت بخش ویدئو از سرور معتبر نبود.');
+      }
+      offset = nextOffset;
+      failures = 0;
+      setRecordingStatus('بارگذاری امن ویدئو: ' + fa(Math.floor(offset / blob.size * 100)) + '٪');
+    } catch (error) {
+      if (error?.retryable === false) throw error;
+      failures++;
+      if (failures > 4) throw new Error('اتصال برای بارگذاری ویدئو پایدار نماند؛ پاسخ‌های آزمون جداگانه ذخیره می‌شوند.');
+      setRecordingStatus('اتصال ناپایدار شد؛ در حال ادامه از آخرین بخش دریافت‌شده…', true);
+      await new Promise(resolve => setTimeout(resolve, [1000, 2500, 5000, 8000][failures - 1]));
+      offset = await getTusOffset(uploadUrl);
+      if (offset > blob.size) throw new Error('موقعیت بارگذاری از اندازهٔ ویدئو بیشتر است.');
+    }
+  }
+}
 function updateRecordingControls() {
   const panel = $('recording-panel');
   if (!panel) return;
@@ -234,8 +326,10 @@ async function requestScreenRecording() {
     });
     state.recordingId = init.recordingId;
     state.recordingUploadUrl = init.uploadUrl;
+    state.recordingUploadToken = init.uploadToken;
+    state.recordingUploadPath = init.uploadPath;
     state.recordingExisting = 'uploading';
-    state.recordingMaxBytes = Math.min(5 * 1024 * 1024, Number(init.maxBytes) || 5 * 1024 * 1024);
+    state.recordingMaxBytes = Math.min(40 * 1024 * 1024, Number(init.maxBytes) || 40 * 1024 * 1024);
     state.recordingChunks = [];
     state.recordingBytes = 0;
     state.recordingStartedAt = Date.now();
@@ -277,6 +371,8 @@ async function requestScreenRecording() {
       void api('/api/exams/' + state.code + '/recording-failed', {method:'POST',token:state.attemptToken,body:{recordingId:state.recordingId}}).catch(() => {});
       state.recordingId = '';
       state.recordingUploadUrl = '';
+      state.recordingUploadToken = '';
+      state.recordingUploadPath = '';
       state.recordingExisting = 'failed';
     }
     $('recording-start-button').disabled = false;
@@ -293,16 +389,10 @@ async function uploadFinishedRecording() {
   const durationSeconds = Math.max(1, Math.round((Date.now() - state.recordingStartedAt) / 1000));
   try {
     if (blob.size < 1024) throw new Error('فایل ضبط‌شده برای ذخیره‌سازی معتبر نیست.');
-    if (blob.size > state.recordingMaxBytes) throw new Error('حجم ویدئو از سقف ۵ مگابایت بیشتر است.');
+    if (blob.size > state.recordingMaxBytes) throw new Error('حجم ویدئو از سقف مجاز ' + fa(Math.round(state.recordingMaxBytes / 1024 / 1024)) + ' مگابایت بیشتر است.');
     setRecordingStatus('ضبط پایان یافت؛ فایل در فضای خصوصی بارگذاری می‌شود…');
     if (!state.recordingId || !state.recordingUploadUrl) throw new Error('مجوز یا نشانی امن بارگذاری ثبت نشده است.');
-    const uploaded = await fetch(state.recordingUploadUrl, {
-      method: 'PUT',
-      headers: {'Content-Type': mimeType},
-      body: blob,
-      cache: 'no-store'
-    });
-    if (!uploaded.ok) throw new Error('بارگذاری ویدئو انجام نشد (HTTP ' + uploaded.status + ').');
+    await uploadRecordingResumable(blob, mimeType);
     await api('/api/exams/' + state.code + '/recording-complete', {
       method: 'POST',
       token: state.attemptToken,
@@ -310,6 +400,8 @@ async function uploadFinishedRecording() {
     });
     state.recordingExisting = 'ready';
     state.recordingUploadUrl = '';
+    state.recordingUploadToken = '';
+    state.recordingUploadPath = '';
     setRecordingStatus('ویدئو با موفقیت در آرشیو خصوصی مدرسه ثبت شد؛ فقط آموزگار مجاز و مدیر می‌توانند آن را ببینند.');
   } catch (error) {
     if (state.recordingId) {
@@ -324,6 +416,8 @@ async function uploadFinishedRecording() {
     state.recordingStream = null;
     state.recorder = null;
     state.recordingUploadUrl = '';
+    state.recordingUploadToken = '';
+    state.recordingUploadPath = '';
     state.recordingChunks = [];
     state.recordingBytes = 0;
     $('recording-active-indicator').hidden = true;
