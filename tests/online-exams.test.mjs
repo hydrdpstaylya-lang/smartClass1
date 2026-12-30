@@ -468,7 +468,7 @@ test('Vercel exam API module loads and exports its route handler',()=>{
  assert.equal(typeof vercelExams,'function');
 });
 
-test('private exam recordings use signed resumable uploads, signed playback, and server-only deletion',async()=>{
+test('private exam recordings use signed direct uploads, signed playback, and server-only deletion',async()=>{
  const originalUrl=process.env.SUPABASE_URL,originalKey=process.env.SUPABASE_SERVICE_ROLE_KEY,originalFetch=globalThis.fetch;
  const requests=[];
  process.env.SUPABASE_URL='https://unit-test-project.supabase.co';
@@ -492,9 +492,10 @@ test('private exam recordings use signed resumable uploads, signed playback, and
   assert.equal(requests.length,3);
   assert.equal(requests[0].method,'POST');
   assert.equal(requests[1].method,'POST');
-  assert.equal(requests[2].method,'POST');
+  assert.equal(requests[2].method,'DELETE');
   assert.ok(requests[0].url.endsWith('/storage/v1/object/upload/sign/exam-recordings/'+path));
-  assert.ok(requests[2].url.endsWith('/storage/v1/object/remove/exam-recordings'));
+  assert.ok(requests[2].url.endsWith('/storage/v1/object/exam-recordings'));
+   assert.deepEqual(JSON.parse(requests[2].body),{prefixes:[path]});
   assert.ok(requests.every(item=>item.headers.apikey==='sb_secret_unit_test_only'));
   assert.ok(requests.every(item=>!('Authorization' in item.headers)));
  }finally{
