@@ -6,8 +6,8 @@ import {createMock,installMock} from './helpers/mock-supabase.mjs';
 
 const mock=createMock();const restore=installMock(mock);
 const {default:handler}=await import('../server-vercel/handler.mjs');
-const T=mock.user('خانم صادقی','teacher','sadeghi'),S=mock.user('ایلیا','student','ilya'),S2=mock.user('نورا','student','noura'),X=mock.user('غریبه','student','stranger');
-const cookie=Object.fromEntries([T,S,S2,X].map(u=>[u.id,'sc_session='+mock.session(u.id)]));
+const A=mock.user('مدیر مدرسه','admin','admin'),T=mock.user('خانم صادقی','teacher','sadeghi'),S=mock.user('ایلیا','student','ilya'),S2=mock.user('نورا','student','noura'),X=mock.user('غریبه','student','stranger');
+const cookie=Object.fromEntries([A,T,S,S2,X].map(u=>[u.id,'sc_session='+mock.session(u.id)]));
 let server,base;
 before(async()=>{
   server=http.createServer((req,res)=>{const u=new URL(req.url,'http://x');req.url='/api/index?route='+encodeURIComponent(u.pathname.slice(5))+(u.search?'&'+u.search.slice(1):'');handler(req,res)});
@@ -90,6 +90,29 @@ test('personal chats and reachability', async()=>{
   const no=await push(X,{type:'chat.create',chat:{type:'personal',members:['u'+S.id]}});assert.equal(no.data.results[0].ok,false,'strangers cannot DM students');
   const t=await call(T,'/sync?rev=0');
   assert.ok(t.data.chats.some(c=>c.id==='pm-'+Math.min(T.id,S.id)+'-'+Math.max(T.id,S.id)));
+});
+
+test('school managers create and delete groups; ordinary members cannot manage them', async()=>{
+  const teacherCreate=await push(T,{type:'chat.create',chat:{type:'group',id:'group-bad1',name:'گروه غیرمجاز',members:['u'+S.id]}});
+  assert.equal(teacherCreate.data.results[0].status,403);
+  const studentCreate=await push(S,{type:'chat.create',chat:{type:'group',id:'group-bad2',name:'گروه دانش‌آموزی'}});
+  assert.equal(studentCreate.data.results[0].status,403);
+  const teacherChannel=await push(T,{type:'chat.create',chat:{type:'channel',id:'channelbad',name:'کانال غیرمجاز'}});
+  assert.equal(teacherChannel.data.results[0].status,403);
+
+  const created=await push(A,{type:'chat.create',chat:{type:'group',id:'group-math1',name:'گروه ریاضی',members:['u'+S.id]}});
+  assert.equal(created.data.results[0].ok,true,JSON.stringify(created.data));
+  const memberAdd=await push(S,{type:'chat.members',chat:'group-math1',members:['u'+S2.id]});
+  assert.equal(memberAdd.data.results[0].status,403,'ordinary members cannot add people');
+  const managerAdd=await push(A,{type:'chat.members',chat:'group-math1',members:['u'+S2.id]});
+  assert.equal(managerAdd.data.results[0].ok,true,'manager may add members');
+
+  const memberDelete=await push(S,{type:'chat.delete',chat:'group-math1'});
+  assert.equal(memberDelete.data.results[0].status,403,'ordinary members cannot delete a group');
+  const deleted=await push(A,{type:'chat.delete',chat:'group-math1'});
+  assert.equal(deleted.data.results[0].ok,true,JSON.stringify(deleted.data));
+  const after=await call(S2,'/sync?rev=0');
+  assert.ok(!after.data.chats.some(x=>x.id==='group-math1'),'deleted group disappears for all members');
 });
 
 test('signed uploads are scoped to chat members', async()=>{
