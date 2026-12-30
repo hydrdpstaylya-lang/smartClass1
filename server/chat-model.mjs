@@ -45,9 +45,13 @@ export function canTeach(chat,member,user){
 }
 export function canModerate(chat,member,user){return isChatAdmin(chat,member)||(isEducator(user)&&!!member&&chat.type!=='saved')}
 export function canCreate(type,user){
-  if(!CHAT_TYPES.includes(type)||type==='saved')return false;
-  if(type==='class'||type==='channel')return isEducator(user);
-  return true;
+  if(!CHAT_TYPES.includes(type)||type==='saved'||!user)return false;
+  if(type==='personal')return true;
+  if(type==='class')return isEducator(user);
+  // Groups and announcement channels are school-managed spaces.
+  // Only a school administrator may create them.
+  if(type==='group'||type==='channel')return user.role==='admin';
+  return false;
 }
 // Who a user may start a conversation with / add to a chat.
 export function canReach(user,target,sharedChat){
