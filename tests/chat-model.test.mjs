@@ -27,9 +27,14 @@ test('who may post / teach / create', ()=>{
   assert.equal(M.canTeach(cls,mem(1,'owner'),teacher),true);
   assert.equal(M.canTeach(cls,mem(3),student),false);
   assert.equal(M.canTeach(pm,mem(1),teacher),false);
+  assert.equal(M.canCreate('personal',student),true);
   assert.equal(M.canCreate('class',student),false);
+  assert.equal(M.canCreate('class',teacher),true);
+  assert.equal(M.canCreate('channel',teacher),false);
   assert.equal(M.canCreate('channel',admin),true);
-  assert.equal(M.canCreate('group',student),true);
+  assert.equal(M.canCreate('group',student),false);
+  assert.equal(M.canCreate('group',teacher),false);
+  assert.equal(M.canCreate('group',admin),true);
   assert.equal(M.canCreate('saved',teacher),false);
 });
 
@@ -45,10 +50,12 @@ test('validateNewChat', ()=>{
   const p=M.validateNewChat({type:'personal',members:['u1']},student);
   assert.equal(p.id,'pm-1-3');
   throwsStatus(()=>M.validateNewChat({type:'class',id:'c-abc',name:'x'},student),403);
-  throwsStatus(()=>M.validateNewChat({type:'group',id:'pm-9-9',name:'x'},student),400);
-  throwsStatus(()=>M.validateNewChat({type:'group',id:'grp1'},student),400);
-  const g=M.validateNewChat({type:'group',id:'grp1',name:' گروه ریاضی ',members:['u4','u4','u3','bad']},student);
-  assert.deepEqual(g.members,[4]);
+  throwsStatus(()=>M.validateNewChat({type:'group',id:'grp1',name:'گروه'},student),403);
+  throwsStatus(()=>M.validateNewChat({type:'channel',id:'chn1',name:'اخبار'},teacher),403);
+  throwsStatus(()=>M.validateNewChat({type:'group',id:'pm-9-9',name:'x'},admin),400);
+  throwsStatus(()=>M.validateNewChat({type:'group',id:'grp1'},admin),400);
+  const g=M.validateNewChat({type:'group',id:'grp1',name:' گروه ریاضی ',members:['u4','u4','u3','bad']},admin);
+  assert.deepEqual(g.members,[4,3]);
   assert.equal(g.name,'گروه ریاضی');
 });
 

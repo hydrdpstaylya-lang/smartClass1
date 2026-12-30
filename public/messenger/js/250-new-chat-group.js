@@ -2,7 +2,8 @@
 const SYMS = ['📘','🧮','🔬','🎨','🌍','🎵','⚽','📖','🧪','💡','🏫','✏️'];
 function newChatModal(tab='p'){
   const T = canTeachUI();
-  const tabs = [['p','گفتگوی خصوصی'],['g', T?'کلاس / گروه':'گروه'], ...(T ? [['ch','کانال'],['u','عضو جدید']] : [])];
+  const manager = state.role === 'admin' || !!P[meId()]?.staff;
+  const tabs = [['p','گفتگوی خصوصی'], ...(T ? [['g',manager?'گروه':'کلاس'],['u','عضو جدید']] : []), ...(manager ? [['ch','کانال']] : [])];
   const o = openOvl(`<div class="modal wide"><div class="modal-h"><div class="sym" style="background:var(--mint);color:var(--mint-ink)">✚</div><div><b>ساختن</b><small>گفتگو، کلاس، کانال یا افزودن عضو</small></div></div>
     <div class="modal-b"><div class="seg" id="ncSeg"><span class="si"></span>${tabs.map(t => `<button data-v="${t[0]}" class="${t[0]===tab?'on':''}">${t[1]}</button>`).join('')}</div><div id="ncBody" class="nc-body"></div></div>
     <div class="modal-f"><button class="btn pri" id="ncOk">ساختن</button><button class="btn sec" id="ncNo">انصراف</button></div></div>`);
@@ -17,7 +18,7 @@ function newChatModal(tab='p'){
     cur = t; sel = new Set(); const b = $('#ncBody');
     $('#ncOk').style.display = t==='p' ? 'none' : '';
     if(t==='p') b.innerHTML = peopleHTML(false);
-    if(t==='g') b.innerHTML = `<div class="fld"><label>نام ${T?'کلاس یا گروه':'گروه'}</label><input id="ncN" placeholder="${T?'مثلاً: کلاس چهارم ب':'مثلاً: گروه مطالعهٔ علوم'}"></div>${symHTML()}<label style="font-size:12.5px;font-weight:700;color:var(--muted)">اعضا</label>${peopleHTML(true)}`;
+    if(t==='g') b.innerHTML = `<div class="fld"><label>نام ${manager?'گروه':'کلاس'}</label><input id="ncN" placeholder="${manager?'مثلاً: گروه پژوهش علوم':'مثلاً: کلاس چهارم ب'}"></div>${symHTML()}<label style="font-size:12.5px;font-weight:700;color:var(--muted)">اعضا</label>${peopleHTML(true)}`;
     if(t==='ch') b.innerHTML = `<div class="fld"><label>نام کانال</label><input id="ncN" placeholder="مثلاً: اخبار پایهٔ سوم"></div>${symHTML()}<div class="fld"><label>اولین پیام کانال</label><textarea id="ncD" placeholder="به کانال خوش آمدید 📣"></textarea></div>`;
     if(t==='u') b.innerHTML = `<div class="fld"><label>نام و نام خانوادگی</label><input id="ncN" placeholder="مثلاً: مهسا کریمی"></div><div class="fld"><label>نقش</label>${segHTML('ncR',['دانش‌آموز','معلم'])}</div><div class="fld"><label>عنوان</label><input id="ncT" placeholder="مثلاً: پایهٔ سوم / دبیر علوم"></div>
       <div class="fld"><label>افزودن به کلاس‌ها</label><div class="symc">${visibleChats().filter(c => c.type==='class').map(c => `<button data-c="${c.id}" class="cls">${esc(chatName(c))}</button>`).join('') || '<small style="color:var(--muted)">کلاسی وجود ندارد</small>'}</div></div>`;
@@ -42,8 +43,9 @@ function newChatModal(tab='p'){
       closeOvl(); toast(`${n} اضافه شد`,'👤'); renderList(); return;
     }
     const members = [meId(), ...sel];
-    const c = {id:'c'+nid(), type: cur==='ch' ? 'channel' : 'class', name:n, sym, g, members, vis: (cur==='ch' || canTeachUI()) ? ['student','teacher'] : visFor(members), msgs:[{id:'m'+nid(), sys: cur==='ch' ? `کانال «${n}» ساخته شد` : `${P[meId()].name} ${T?'کلاس':'گروه'} «${n}» را ساخت`, ts:Date.now()}]};
-    if(cur==='ch'){ c.admin = 'teacher'; c.verified = true; const d = $('#ncD').value.trim(); if(d) c.msgs.push({id:'m'+nid(), by:meId(), t:d, ts:Date.now()+1, views:1}); }
+    const chatType = cur==='ch' ? 'channel' : manager ? 'group' : 'class';
+    const c = {id:'c'+nid(), type:chatType, group:chatType==='group'||undefined, name:n, sym, g, members, vis: (cur==='ch' || T) ? ['student','teacher'] : visFor(members), msgs:[{id:'m'+nid(), sys: cur==='ch' ? `کانال «${n}» ساخته شد` : `${P[meId()].name} ${manager?'گروه':'کلاس'} «${n}» را ساخت`, ts:Date.now()}]};
+    if(cur==='ch'){ c.admin = 'admin'; c.verified = true; const d = $('#ncD').value.trim(); if(d) c.msgs.push({id:'m'+nid(), by:meId(), t:d, ts:Date.now()+1, views:1}); }
     chats.push(c); closeOvl(); toast(`«${n}» ساخته شد`,'✨'); playSound('ok');
     renderList(); setTimeout(() => { openChat(c.id); const r = $(`.citem[data-id="${c.id}"]`)?.getBoundingClientRect(); if(r) confetti(r.left + r.width/2, r.top + r.height/2, 70, .7); }, 320);
   };

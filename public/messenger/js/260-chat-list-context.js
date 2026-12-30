@@ -2,12 +2,21 @@
 function listCtx(it, x, y){
   const c = chats.find(z => z.id===it.dataset.id); if(!c) return;
   const fixed = c.bot || c.saved;
+  const managedSpace = c.type==='class' || c.type==='channel' || c.type==='group' || !!c.group;
+  const canDeleteEverywhere = managedSpace && (state.role==='admin' || c.owner===NET.me || c.admin===state.role);
+  const removeLabel = c.type==='personal' ? 'حذف گفتگو' : canDeleteEverywhere ? 'حذف گروه برای همه' : 'ترک گروه';
   const items = [
     ['📌', c.pinned ? 'برداشتن سنجاق' : 'سنجاق به بالا', () => { c.pinned = !c.pinned; flipRender(); }],
     ['🔔', c.muted ? 'روشن کردن اعلان' : 'بی‌صدا کردن', () => { c.muted = !c.muted; renderList(); }],
     c.unread ? ['✓', 'علامت خوانده‌شده', () => { c.unread = 0; c.mention = false; renderList(); }] : ['●', 'علامت خوانده‌نشده', () => { c.unread = 1; renderList(); }],
     ['🧹', 'پاک کردن تاریخچه', () => confirmBox('پاک کردن تاریخچه', `همهٔ پیام‌های «${chatName(c)}» پاک شود؟`, () => { c.msgs.forEach(m => DELETED.add(m.id)); c.msgs = []; if(state.cur===c) renderMsgs(c); renderList(); })],
-    !fixed && ['🗑️', c.type==='personal' ? 'حذف گفتگو' : 'حذف / ترک', () => confirmBox('حذف گفتگو', `«${chatName(c)}» حذف شود؟ این کار برگشت‌پذیر نیست.`, () => { DELETED.add(c.id); chats.splice(chats.indexOf(c), 1); if(state.cur===c){ state.cur = null; showEmpty(); } renderList(); }), 1],
+    !fixed && ['🗑️', removeLabel, () => confirmBox(canDeleteEverywhere?'حذف گروه برای همه':'ترک / حذف گفتگو', canDeleteEverywhere?`گفتگوی «${chatName(c)}» برای تمام اعضا حذف شود؟ این کار برگشت‌پذیر نیست.`:`«${chatName(c)}» از فهرست گفتگوهای تو برداشته شود؟`, () => {
+      if(NET.on && canDeleteEverywhere && typeof SRV?.deleteChat==='function'){
+        SRV.deleteChat(c.id).then(()=>toast('گروه برای همه حذف شد','🗑️')).catch(error=>toast(error.message||'حذف گروه انجام نشد','⚠️'));
+        return;
+      }
+      DELETED.add(c.id); chats.splice(chats.indexOf(c), 1); if(state.cur===c){ state.cur = null; showEmpty(); } renderList();
+    }), 1],
   ].filter(Boolean);
   closePops(); const ctx = $('#ctx'); $('#dim').classList.add('show');
   ctx.innerHTML = items.map(([ic,l,,dg],i) => `<div class="it ${dg?'dg':''}" data-i="${i}" style="animation-delay:${i*.03}s"><span style="width:20px;text-align:center">${ic}</span>${l}</div>`).join('');
