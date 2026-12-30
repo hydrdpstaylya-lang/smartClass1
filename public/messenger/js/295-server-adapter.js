@@ -256,7 +256,7 @@ const SRV = (() => {
       if(!KNOWN.has(sid)){
         if(CREATING.has(sid) || c.saved) continue;
         const others = c.members.filter(x => /^u\d+$/.test(x) && x !== NET.me);
-        const type = c.type === 'personal' ? 'personal' : c.type === 'channel' ? 'channel' : (canTeachUI() ? 'class' : 'group');
+        const type = c.type === 'personal' ? 'personal' : c.type === 'channel' ? 'channel' : (c.group || c.type === 'group') ? 'group' : 'class';
         const sys = c.msgs.find(m => m.sys);
         CREATING.add(sid);
         add({type: 'chat.create', chat: {id: sid, type, name: c.name, sym: c.sym, g: c.g, members: others}, sys: sys && {id: sys.id, text: sys.sys}}, {create: c, sys});
@@ -517,6 +517,20 @@ const SRV = (() => {
     $('#gateDemo').onclick = () => { sessionStorage.setItem('sc_demo', '1'); location.reload(); };
   }
 
+  async function deleteChat(id){
+    const sid=toS(id);
+    const payload=await api('/push',{ops:[{type:'chat.delete',chat:sid}]});
+    const result=payload?.results?.[0];
+    if(!result?.ok)throw new Error(result?.error||'حذف گروه انجام نشد.');
+    const index=chats.findIndex(item=>item.id===id);
+    const chat=index>=0?chats[index]:null;
+    if(index>=0)chats.splice(index,1);
+    KNOWN.delete(sid);MEMB.delete(sid);
+    if(chat&&state.cur===chat){state.cur=null;showEmpty();}
+    renderList();
+    return true;
+  }
+
   /* ---------- boot hook ---------- */
   async function detect(){
     if(!NET.httpOk || sessionStorage.getItem('sc_demo') === '1' || /[?&]demo=1/.test(location.search)) return 'local';
@@ -546,5 +560,5 @@ const SRV = (() => {
     schedule();
     return r;
   }
-  return {detect, start, sync, flush, api, gate, get cursor(){ return cursor; }, get known(){ return KNOWN; }};
+  return {detect, start, sync, flush, api, gate, deleteChat, get cursor(){ return cursor; }, get known(){ return KNOWN; }};
 })();
