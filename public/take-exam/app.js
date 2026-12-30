@@ -135,6 +135,8 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('blur', () => {
   if (document.visibilityState !== 'hidden') recordIntegrityEvent('window_blur');
 });
+window.addEventListener('offline', () => recordIntegrityEvent('connection_lost'));
+window.addEventListener('online', () => recordIntegrityEvent('connection_restored'));
 function chooseRecordingMimeType() {
   if (!window.MediaRecorder) return '';
   const options = ['video/webm','video/mp4'];
