@@ -51,3 +51,30 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: pages deploy dist --project-name=smartclass-mirror --branch=main
           gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Smoke test the canonical Cloudflare site and API
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://smartclass-mirror.pages.dev"
+          home_status=""
+          for attempt in $(seq 1 12); do
+            home_status="$(curl -sS -L -o /tmp/smartclass-home.html -w '%{http_code}' "$base/" || true)"
+            if [[ "$home_status" == "200" ]] && grep -qi "SmartClass" /tmp/smartclass-home.html; then
+              break
+            fi
+            sleep 5
+          done
+          test "$home_status" = "200"
+          curl -fsS "$base/api/health" -o /tmp/smartclass-health.json
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const health = JSON.parse(fs.readFileSync("/tmp/smartclass-health.json", "utf8"));
+          if (!health.ok || !health.ai || !health.db) {
+            throw new Error("Cloudflare API health check failed: " + JSON.stringify({
+              ok: health.ok, ai: health.ai, db: health.db, speech: health.speech
+            }));
+          }
+          console.log("SmartClass Cloudflare page and API are healthy.");
+          console.log(JSON.stringify({ ai: health.ai, db: health.db, speech: health.speech }));
+          NODE
