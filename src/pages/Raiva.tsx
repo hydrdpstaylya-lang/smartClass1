@@ -69,6 +69,7 @@ export default function Raiva(){
  const [selectedModel,setSelectedModel]=useState(workspace.selectedModel)
  const [voice,setVoice]=useState<'dilara'|'farid'>(workspace.voice)
  const [speaking,setSpeaking]=useState('')
+ const [localSpeechVoice,setLocalSpeechVoice]=useState<SpeechSynthesisVoice|null>(null)
  const [attachment,setAttachment]=useState<AIFile|null>(null)
  const [remoteLoaded,setRemoteLoaded]=useState(!account.user)
  const [remoteRevision,setRemoteRevision]=useState(0)
@@ -88,9 +89,19 @@ export default function Raiva(){
  useEffect(()=>{if(account.user&&loadedUserRef.current!==account.user.id)return;const key=account.user?`${STORAGE_KEY}.${account.user.id}`:`${STORAGE_KEY}.guest`;try{localStorage.setItem(key,JSON.stringify(workspace))}catch{}},[workspace,account.user?.id])
  useEffect(()=>{let active=true;const userId=account.user?.id;if(!userId){loadedUserRef.current=null;const guest=loadWorkspace();setWorkspace(guest);setSelectedModel(guest.selectedModel);setVoice(guest.voice);setRemoteLoaded(true);lastSyncedRef.current='';return()=>{active=false}}setRemoteLoaded(false);setSyncStatus('در حال دریافت از سرور');accountRequest('raiva',undefined,'GET').then(d=>{if(!active)return;const remote=d.workspace as Workspace|null;if(remote&&Array.isArray(remote.threads)){const normalized:Workspace={threads:remote.threads,activeId:remote.activeId||remote.threads[0]?.id||'',selectedModel:remote.selectedModel||'',voice:remote.voice==='farid'?'farid':'dilara'};setWorkspace(normalized);setSelectedModel(normalized.selectedModel);setVoice(normalized.voice);lastSyncedRef.current=JSON.stringify(normalized)}else{const local=loadWorkspace(userId);setWorkspace(local);setSelectedModel(local.selectedModel);setVoice(local.voice);lastSyncedRef.current=''}setRemoteRevision(Number(d.revision)||0);loadedUserRef.current=userId;setSyncStatus('متصل به سرور');setRemoteLoaded(true)}).catch(e=>{if(active){setSyncStatus('ذخیره فقط روی همین دستگاه');setError((e as Error).message||'تاریخچه از سرور دریافت نشد.')}});return()=>{active=false}},[account.user?.id])
  useEffect(()=>{const ac=new AbortController();getAIModels(ac.signal).then(data=>setAiModels(data.models)).catch(()=>{});return()=>ac.abort()},[])
+ useEffect(()=>{
+  if(!('speechSynthesis' in window))return
+  const updateVoices=()=>{
+   const voices=window.speechSynthesis.getVoices()
+   setLocalSpeechVoice(voices.find(item=>/^fa(?:[-_]|$)/i.test(item.lang))||null)
+  }
+  updateVoices()
+  window.speechSynthesis.addEventListener('voiceschanged',updateVoices)
+  return()=>window.speechSynthesis.removeEventListener('voiceschanged',updateVoices)
+ },[])
  useEffect(()=>{if(!aiModels.length||aiModels.some(m=>m.key===selectedModel))return;const next=aiModels[0].key;setSelectedModel(next);setWorkspace(w=>({...w,selectedModel:next}))},[aiModels,selectedModel])
  useEffect(()=>{if(!account.user||!remoteLoaded)return;const snapshot=JSON.stringify(workspace);if(snapshot===lastSyncedRef.current)return;const timer=window.setTimeout(async()=>{try{const result=await accountRequest('raiva',{workspace,revision:remoteRevision},'PUT');lastSyncedRef.current=snapshot;setRemoteRevision(Number(result.revision)||remoteRevision+1);setSyncStatus('همگام‌سازی شد')}catch(e){const status=(e as Error&{status?:number}).status;if(status===409){try{const latest=await accountRequest('raiva',undefined,'GET');const remote=latest.workspace as Workspace|null;if(remote){const normalized:Workspace={threads:remote.threads||[],activeId:remote.activeId||'',selectedModel:remote.selectedModel||'',voice:remote.voice==='farid'?'farid':'dilara'};lastSyncedRef.current=JSON.stringify(normalized);setRemoteRevision(Number(latest.revision)||0);setWorkspace(local=>mergeWorkspaces(local,normalized));setSyncStatus('تاریخچهٔ چند دستگاه ادغام شد')}else setSyncStatus('نیاز به همگام‌سازی دوباره')}catch{setSyncStatus('همگام‌سازی ناموفق')}}else{setSyncStatus('ذخیره فقط روی همین دستگاه');setError((e as Error).message||'ذخیرهٔ تاریخچه در سرور انجام نشد.')}}},900);return()=>window.clearTimeout(timer)},[workspace,remoteRevision,remoteLoaded,account.user?.id])
- useEffect(()=>()=>{audioRef.current?.pause()},[]) 
+ useEffect(()=>()=>{audioRef.current?.pause();if('speechSynthesis'in window)window.speechSynthesis.cancel()},[]) 
  useEffect(()=>{endRef.current?.scrollIntoView({block:'end',behavior:'smooth'})},[messages,busy,view])
  useEffect(()=>()=>abortRef.current?.abort(),[])
 
@@ -154,8 +165,38 @@ export default function Raiva(){
    }
   }finally{setBusy(false);abortRef.current=null}
  }
+ const speakLocally=(message:RaivaMessage)=>{
+  if(!localSpeechVoice||!('speechSynthesis'in window))return false
+  const utterance=new SpeechSynthesisUtterance(message.content)
+  utterance.voice=localSpeechVoice
+  utterance.lang=localSpeechVoice.lang||'fa-IR'
+  utterance.rate=0.95
+  utterance.onend=()=>setSpeaking('')
+  utterance.onerror=()=>{setSpeaking('');setError('مرورگر نتوانست صدای فارسی را پخش کند.')}
+  window.speechSynthesis.speak(utterance)
+  return true
+ }
  const speak=async(message:RaivaMessage)=>{
-  try{setSpeaking(message.id);audioRef.current?.pause();const blob=await synthesizeSpeech(message.content,voice);const url=URL.createObjectURL(blob);const audio=new Audio(url);audioRef.current=audio;audio.onended=()=>{URL.revokeObjectURL(url);setSpeaking('')};audio.onerror=()=>{URL.revokeObjectURL(url);setSpeaking('')};await audio.play()}catch(e){setError((e as Error).message||'صدای فارسی آنلاین در دسترس نیست.');setSpeaking('')}
+  audioRef.current?.pause()
+  if('speechSynthesis'in window)window.speechSynthesis.cancel()
+  setSpeaking(message.id);setError('')
+  if(!status.speechReady){
+   if(!speakLocally(message)){
+    setSpeaking('')
+    setError('این دستگاه صدای فارسی نصب‌شده ندارد؛ در تنظیمات سیستم‌عامل یک صدای فارسی اضافه کن.')
+   }
+   return
+  }
+  try{
+   const blob=await synthesizeSpeech(message.content,voice)
+   const url=URL.createObjectURL(blob),audio=new Audio(url)
+   audioRef.current=audio
+   audio.onended=()=>{URL.revokeObjectURL(url);setSpeaking('')}
+   audio.onerror=()=>{URL.revokeObjectURL(url);setSpeaking('')}
+   await audio.play()
+  }catch(error){
+   if(!speakLocally(message)){setError((error as Error).message||'صدای فارسی آنلاین در دسترس نیست.');setSpeaking('')}
+  }
  }
  const copy=async(message:RaivaMessage)=>{
   try{await navigator.clipboard.writeText(message.content);setCopied(message.id);window.setTimeout(()=>setCopied(''),1800)}
@@ -165,7 +206,7 @@ export default function Raiva(){
  return <div className={dark?'raiva-page is-dark':'raiva-page'}>
   <header className="raiva-heading">
    <div className="raiva-brand-lockup"><span className="raiva-brand-mark"><Bot size={25}/></span><div><span className="raiva-kicker">SMARTCLASS · INTELLIGENT LEARNING</span><h1>رایوا <em>همیار هوشمند یادگیری</em></h1><p>پرسش کن، از بانک سؤال پیدا کن و با کمک راهنما یاد بگیر.</p></div></div>
-   <div className="raiva-heading-actions"><span className={status.ready?'raiva-connection':'raiva-connection local'}><i/>{label}</span><span className={status.speechReady?'raiva-connection':'raiva-connection local'} title={status.speechReady?'سرویس تولید صدای فارسی روی سرور آماده است':'کلید و منطقهٔ Azure Speech هنوز روی سرور ثبت نشده‌اند؛ پخش آنلاین فعال نیست'}><i/>{status.speechReady?'صدای آنلاین متصل':'صدای آنلاین نیازمند تنظیم'}</span><button className="raiva-icon-button" onClick={()=>setDark(v=>!v)} aria-label={dark?'روشن کردن تم':'تیره کردن تم'}>{dark?<Sun size={18}/>:<Moon size={18}/>}</button></div>
+   <div className="raiva-heading-actions"><span className={status.ready?'raiva-connection':'raiva-connection local'}><i/>{label}</span><span className={status.speechReady||localSpeechVoice?'raiva-connection':'raiva-connection local'} title={status.speechReady?'سرویس آنلاین صدای فارسی متصل است':localSpeechVoice?'رایوا از صدای فارسی نصب‌شده روی همین دستگاه استفاده می‌کند':'برای پخش گفتار، صدای فارسی باید روی دستگاه نصب باشد'}><i/>{status.speechReady?'صدای آنلاین متصل':localSpeechVoice?'صدای فارسی دستگاه آماده':'صدای فارسی موجود نیست'}</span><button className="raiva-icon-button" onClick={()=>setDark(v=>!v)} aria-label={dark?'روشن کردن تم':'تیره کردن تم'}>{dark?<Sun size={18}/>:<Moon size={18}/>}</button></div>
   </header>
   <div className="raiva-layout">
    <aside className="raiva-sidebar">
