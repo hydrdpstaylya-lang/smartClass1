@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import {buildCloudflarePayload,cloudflareErrorMessage} from '../server-vercel/ai.mjs'
 import {CLOUDFLARE_MODEL} from '../server/ai-provider.mjs'
 
-test('Qwen exam generation disables hidden reasoning to avoid excessive latency',()=>{
+test('AI exam generation uses the faster Cloudflare Flash model and disables hidden reasoning',()=>{
  const messages=[{role:'system',content:'exam'},{role:'user',content:'build questions'}]
  const payload=buildCloudflarePayload(CLOUDFLARE_MODEL,messages,true)
- assert.equal(payload.model,CLOUDFLARE_MODEL)
+ assert.equal(payload.model,'@cf/zai-org/glm-4.7-flash')
  assert.equal(payload.messages,messages)
  assert.equal(payload.reasoning_effort,'low')
  assert.deepEqual(payload.chat_template_kwargs,{enable_thinking:false})
