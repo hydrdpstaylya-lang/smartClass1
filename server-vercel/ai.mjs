@@ -158,9 +158,9 @@ async function inworldSpeech(text,voice){
  const data=await response.json().catch(()=>({}));
  if(!response.ok||data.success===false){
   const code=Number(data?.errors?.[0]?.code)||0;
-  if(response.status===403||code===2049)return throw new ApiError(503,'اعتبار یا مجوز صدای آنلاین Cloudflare برای این حساب فعال نیست؛ مدیر حساب باید آن را بررسی کند.');
-  if(response.status===401)return throw new ApiError(503,'دسترسی امن سرور به سرویس گفتار معتبر نیست؛ مدیر باید مجوز Workers AI را بررسی کند.');
-  if(response.status===429)return throw new ApiError(429,'سرویس صدای فارسی موقتاً شلوغ است؛ کمی بعد دوباره امتحان کن.');
+  if(response.status===403||code===2049)throw new ApiError(503,'اعتبار یا مجوز صدای آنلاین Cloudflare برای این حساب فعال نیست؛ مدیر حساب باید آن را بررسی کند.');
+  if(response.status===401)throw new ApiError(503,'دسترسی امن سرور به سرویس گفتار معتبر نیست؛ مدیر باید مجوز Workers AI را بررسی کند.');
+  if(response.status===429)throw new ApiError(429,'سرویس صدای فارسی موقتاً شلوغ است؛ کمی بعد دوباره امتحان کن.');
   throw new ApiError(502,'سرویس صدای فارسی نتوانست صوت را بسازد.');
  }
  const audioUrl=data?.result?.audio||data?.audio;
