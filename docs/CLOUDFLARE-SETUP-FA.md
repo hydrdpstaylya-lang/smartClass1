@@ -1,30 +1,53 @@
 # اتصال نسخهٔ دوم SmartClass به Cloudflare
 
-این مخزن همچنان منبع اصلی کد است و Vercel حفظ می‌شود. Cloudflare Pages یک نسخهٔ دوم از فایل‌های سایت را از همان شاخهٔ `main` منتشر می‌کند.
+Vercel به‌عنوان سایت اصلی حفظ می‌شود. Cloudflare Pages نسخهٔ دوم رابط سایت را از همان مخزن GitHub منتشر می‌کند. مسیرهای `/api/*` در نسخهٔ Cloudflare از طریق Pages Function به API اصلی Vercel هدایت می‌شوند؛ بنابراین داده‌ها، نشست ورود، آزمون‌ها و سرویس هوش مصنوعی فعلی همچنان از backend موجود استفاده می‌کنند.
 
-## تنظیم پروژه
+## کارهای خودکار پس از اتصال
 
-در Cloudflare Dashboard وارد بخش **Workers & Pages** شو و این مراحل را انجام بده:
+پس از ثبت دو GitHub Actions secret، گردش‌کار `.github/workflows/cloudflare-pages-deploy.yml` با هر push به `main` این کارها را انجام می‌دهد:
 
-1. گزینهٔ **Create application** و سپس **Pages** را انتخاب کن.
-2. **Connect to Git** را انتخاب و حساب GitHub را متصل کن.
-3. مخزن `hydrdpstaylya-lang/smartClass1` را انتخاب کن.
-4. شاخهٔ Production را `main` قرار بده.
-5. Build command را `npm run build` و Build output directory را `dist` بگذار.
-6. فایل `.node-version` در مخزن، Node.js نسخهٔ ۲۴ را برای Build انتخاب می‌کند؛ نیازی به نصب محلی چیزی نیست.
-7. پروژه را ایجاد و Deploy کن.
+1. نصب وابستگی‌ها با Node.js 24
+2. اجرای آزمون‌های پروژه
+3. ساخت نسخهٔ تولیدی در `dist`
+4. ساخت پروژهٔ Pages با نام `smartclass-mirror` در صورت نبودن آن
+5. انتشار نسخهٔ تولیدی و Pages Function
 
-از این پس هر push موفق به شاخهٔ `main` به‌صورت خودکار برای Cloudflare Pages هم Build می‌شود.
+تا زمانی که secretها تنظیم نشده‌اند، آزمون و Build انجام می‌شود و مرحلهٔ انتشار با پیام واضح رد می‌شود؛ خطای ساختگی یا تغییر در سایت اصلی ایجاد نمی‌شود.
 
-## رفتار API
+## تنها تنظیم دستی موردنیاز
 
-- فایل‌های رابط کاربری روی Cloudflare Pages میزبانی می‌شوند.
-- درخواست‌های `/api/*` از طریق Pages Function به `https://smart-class1.vercel.app` فرستاده می‌شوند.
-- کوکی نشست، متد، query string و بدنهٔ درخواست حفظ می‌شوند.
-- Origin در خود درگاه بررسی می‌شود و سپس برای سازگاری با بررسی مبدأ Vercel از درخواست خروجی حذف می‌شود.
-- کلیدهای Supabase، هوش مصنوعی و سایر اسرار فعلاً فقط در Vercel می‌مانند و نباید در GitHub یا فایل‌های عمومی قرار بگیرند.
-- فایل `_headers` نسخهٔ Pages را از ایندکس‌شدن جداگانه توسط موتورهای جست‌وجو منع می‌کند تا با دامنهٔ اصلی رقابت نکند.
+### ۱. ساخت API Token در Cloudflare
 
-## محدودیت این مرحله
+در Cloudflare Dashboard وارد **My Profile → API Tokens → Create Token → Create Custom Token** شو. یک توکن با دسترسی حداقلی **Account → Cloudflare Pages → Edit** بساز. توکن فقط برای انتشار Pages استفاده می‌شود.
 
-این طرح دو میزبان متصل به یک مخزن ایجاد می‌کند، اما API و داده‌ها همچنان روی Vercel و Supabase اصلی هستند. بنابراین Cloudflare نسخهٔ دوم رابط سایت است، نه جایگزین مستقل سرور API. برای استقلال کامل API باید Worker جداگانه و کپی امن متغیرهای محیطی ساخته و جداگانه آزمایش شود.
+شناسهٔ حساب (Account ID) را از صفحهٔ Overview حساب Cloudflare بردار. Account ID شناسهٔ حساب است، اما API Token محرمانه است.
+
+### ۲. ثبت دو GitHub Actions secret
+
+در GitHub به مخزن `hydrdpstaylya-lang/smartClass1` برو:
+
+**Settings → Secrets and variables → Actions → New repository secret**
+
+این دو secret را جداگانه اضافه کن:
+
+- نام `CLOUDFLARE_API_TOKEN`، مقدار: توکن ساخته‌شده در Cloudflare
+- نام `CLOUDFLARE_ACCOUNT_ID`، مقدار: Account ID
+
+مقدارها را داخل کد، issue، پیام یا فایل عمومی قرار نده. آن‌ها را فقط در بخش Secrets وارد کن.
+
+### ۳. اجرای انتشار
+
+پس از ثبت هر دو secret، در GitHub به **Actions → Deploy SmartClass Cloudflare mirror → Run workflow** برو و شاخهٔ `main` را انتخاب کن. همچنین pushهای بعدی به `main` به‌صورت خودکار منتشر خواهند شد.
+
+نشانی نسخهٔ دوم پس از انتشار:
+
+`https://smartclass-mirror.pages.dev`
+
+## معماری و مرزهای فعلی
+
+- دامنهٔ `smart-class1.vercel.app` و انتشار فعلی Vercel دست‌نخورده باقی می‌ماند.
+- Cloudflare فایل‌های رابط کاربری و API gateway را میزبانی می‌کند.
+- API اصلی، نشست‌ها، پایگاه داده و کلیدهای محرمانه هنوز روی Vercel و Supabase اصلی هستند. این معماری برای هم‌زیستی دو میزبان طراحی شده است، نه failover مستقل backend.
+- پروژهٔ Cloudflare با Direct Upload از GitHub Actions منتشر می‌شود؛ نیازی به اتصال GitHub App در داشبورد Cloudflare نیست.
+- فایل `public/_headers` نسخهٔ آینه را `noindex` نگه می‌دارد تا با دامنهٔ اصلی در نتایج جست‌وجو رقابت نکند.
+
