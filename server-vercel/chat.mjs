@@ -136,7 +136,7 @@ const OPS={
   },
   async 'chat.members'(op,u){
     const {ctx,member}=await needChat(op.chat,u);
-    if(!(M.isChatAdmin(ctx.chat,member)||(ctx.chat.type==='group')||(M.isEducator(u)&&ctx.chat.type==='class')))throw new ApiError(403,'افزودن عضو برای شما مجاز نیست.');
+    if(!(M.isChatAdmin(ctx.chat,member)||(ctx.chat.type==='class'&&M.isEducator(u))))throw new ApiError(403,'افزودن عضو فقط برای مدیر گفتگو یا آموزگار کلاس مجاز است.');
     if(['personal','saved'].includes(ctx.chat.type))throw new ApiError(400,'به این گفتگو نمی‌توان عضو اضافه کرد.');
     const add=[...new Set((op.members||[]).map(M.uid).filter(Boolean))].filter(x=>!ctx.memberIds.includes(x));
     if(!add.length)return{added:0};if(add.length+ctx.memberIds.length>M.LIMITS.members)throw new ApiError(413,'تعداد اعضا بیش از حد است.');
@@ -161,9 +161,17 @@ const OPS={
     if(!Object.keys(patch).length)return{};
     const r=await db('sc_chat_members','chat_id='+eq(String(op.chat||''))+'&user_id='+eq(u.id),'PATCH',patch);if(!r.length)throw new ApiError(404,'گفتگو پیدا نشد.');return{};
   },
+  async 'chat.delete'(op,u){
+    const {ctx,member}=await needChat(op.chat,u);
+    if(['personal','saved'].includes(ctx.chat.type))throw new ApiError(400,'گفتگوی خصوصی یا پیام‌های ذخیره‌شده قابل حذف برای همه نیست.');
+    if(!(u.role==='admin'||M.isChatAdmin(ctx.chat,member)))throw new ApiError(403,'فقط مدیر مدرسه، مالک یا مدیر گفتگو می‌تواند آن را برای همه حذف کند.');
+    await db('sc_chats','id='+eq(ctx.chat.id),'DELETE',undefined,'return=minimal');
+    return{deleted:true};
+  },
   async 'chat.leave'(op,u){
     const {ctx}=await needChat(op.chat,u);
     if(['personal','saved'].includes(ctx.chat.type)){await db('sc_chat_members','chat_id='+eq(ctx.chat.id)+'&user_id='+eq(u.id),'PATCH',{hidden_before:now()},'return=minimal');return{hidden:true}}
+    if(ctx.chat.owner===u.id&&ctx.members.length>1)throw new ApiError(409,'مالک گفتگو نمی‌تواند آن را ترک کند؛ از گزینهٔ «حذف گروه برای همه» استفاده کن یا ابتدا مالکیت را منتقل کن.');
     await db('sc_chat_members','chat_id='+eq(ctx.chat.id)+'&user_id='+eq(u.id),'DELETE',undefined,'return=minimal');
     if(ctx.chat.owner===u.id&&ctx.members.length<=1)await db('sc_chats','id='+eq(ctx.chat.id),'DELETE',undefined,'return=minimal');
     return{left:true};
