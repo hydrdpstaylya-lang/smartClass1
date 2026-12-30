@@ -36,7 +36,16 @@ export function cloudflareErrorMessage(status,errors=[]){
  return 'سرویس هوش مصنوعی درخواست را نپذیرفت (HTTP '+status+(codes.length?'، کد '+codes[0]:'')+').';
 }
 function limit(req){const ip=String(req.headers['x-forwarded-for']||'').split(',')[0].trim()||'unknown',now=Date.now(),v=limiter.get(ip)||{n:0,until:now+60000};if(now>v.until){v.n=0;v.until=now+60000}if(++v.n>12)throw new ApiError(429,'کمی بعد دوباره امتحان کن.');if(limiter.size>1000)limiter.delete(limiter.keys().next().value);limiter.set(ip,v)}
-export function status(){const p=aiProvider(process.env),speechKey=String(process.env.AZURE_SPEECH_KEY||'').trim(),speechRegion=String(process.env.AZURE_SPEECH_REGION||'').trim().toLowerCase();return{ai:p.configured&&p.id!=='ollama',model:p.configured?p.model:'',provider:p.label,db:!!(process.env.SUPABASE_URL&&process.env.SUPABASE_SERVICE_ROLE_KEY),speech:!!(speechKey&&/^[a-z0-9-]{2,40}$/.test(speechRegion))}}
+export function status(){
+ const p=aiProvider(process.env);
+ const speechKey=String(process.env.AZURE_SPEECH_KEY||'').trim();
+ const speechRegion=String(process.env.AZURE_SPEECH_REGION||'').trim().toLowerCase();
+ const azureReady=!!(speechKey&&/^[a-z0-9-]{2,40}$/.test(speechRegion));
+ const inworldReady=String(process.env.SMARTCLASS_SPEECH_PROVIDER||'').trim().toLowerCase()==='inworld'
+  &&!!String(process.env.CLOUDFLARE_API_TOKEN||'').trim()
+  &&!!String(process.env.CLOUDFLARE_ACCOUNT_ID||'').trim();
+ return{ai:p.configured&&p.id!=='ollama',model:p.configured?p.model:'',provider:p.label,db:!!(process.env.SUPABASE_URL&&process.env.SUPABASE_SERVICE_ROLE_KEY),speech:inworldReady||azureReady};
+}
 export async function callAI(body,exam=false,providerId,modelId){
  const choices=availableAIProviders(process.env);
  const selected=providerId?choices.find(p=>p.provider===providerId&&p.model===modelId):undefined;
@@ -104,19 +113,89 @@ export function aiModelsRoute(req,res){
  return send(res,200,{models,active});
 }
 function xmlEscape(value){return Array.from(String(value)).filter(ch=>{const code=ch.charCodeAt(0);return code===9||code===10||code===13||code>=32;}).join('').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');}
+const speechLimiter=new Map();
+function limitSpeech(req){
+ const ip=String(req.headers['x-forwarded-for']||'').split(',')[0].trim()||'unknown';
+ const now=Date.now();
+ const current=speechLimiter.get(ip)||{n:0,until:now+60000};
+ if(now>current.until){current.n=0;current.until=now+60000;}
+ if(++current.n>3)throw new ApiError(429,'برای پخش صوتی چند لحظه صبر کن و دوباره تلاش کن.');
+ if(speechLimiter.size>1000)speechLimiter.delete(speechLimiter.keys().next().value);
+ speechLimiter.set(ip,current);
+}
+function sendSpeechAudio(res,audio){
+ if(!Buffer.isBuffer(audio)||audio.length<100||audio.length>8*1024*1024)throw new ApiError(502,'فایل صوتی دریافت‌شده معتبر نیست.');
+ res.setHeader('Cache-Control','no-store');
+ res.setHeader('X-Content-Type-Options','nosniff');
+ res.setHeader('Content-Type','audio/mpeg');
+ res.setHeader('Content-Length',String(audio.length));
+ res.statusCode=200;
+ res.end(audio);
+}
+async function inworldSpeech(text,voice){
+ const token=String(process.env.CLOUDFLARE_API_TOKEN||'').trim();
+ const accountId=String(process.env.CLOUDFLARE_ACCOUNT_ID||'').trim();
+ if(!token||!accountId)throw new ApiError(503,'اتصال صدای فارسی ابری هنوز توسط مدیر سایت پیکربندی نشده است.');
+ let response;
+ try{
+  response=await fetch('https://api.cloudflare.com/client/v4/accounts/'+encodeURIComponent(accountId)+'/ai/run',{
+   method:'POST',
+   headers:{'Authorization':'Bearer '+token,'Content-Type':'application/json'},
+   body:JSON.stringify({model:'inworld/tts-2',input:{
+    output_format:'mp3',
+    temperature:0.8,
+    text,
+    timestamp_type:'none',
+    voice_id:voice==='farid'?'Liam':'Amina'
+   }}),
+   redirect:'error',
+   signal:AbortSignal.timeout(45000)
+  });
+ }catch(error){
+  const timedOut=error?.name==='TimeoutError'||error?.name==='AbortError';
+  throw new ApiError(timedOut?504:503,timedOut?'ساخت صدای فارسی بیش از زمان مجاز طول کشید.':'ارتباط با درگاه صدای فارسی برقرار نشد.');
+ }
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok||data.success===false){
+  const code=Number(data?.errors?.[0]?.code)||0;
+  if(response.status===403||code===2049)return throw new ApiError(503,'اعتبار یا مجوز صدای آنلاین Cloudflare برای این حساب فعال نیست؛ مدیر حساب باید آن را بررسی کند.');
+  if(response.status===401)return throw new ApiError(503,'دسترسی امن سرور به سرویس گفتار معتبر نیست؛ مدیر باید مجوز Workers AI را بررسی کند.');
+  if(response.status===429)return throw new ApiError(429,'سرویس صدای فارسی موقتاً شلوغ است؛ کمی بعد دوباره امتحان کن.');
+  throw new ApiError(502,'سرویس صدای فارسی نتوانست صوت را بسازد.');
+ }
+ const audioUrl=data?.result?.audio||data?.audio;
+ if(typeof audioUrl!=='string')throw new ApiError(502,'سرویس صدای فارسی فایل صوتی معتبری برنگرداند.');
+ let parsed;
+ try{parsed=new URL(audioUrl);}catch{throw new ApiError(502,'نشانی فایل صوتی معتبر نیست.');}
+ if(parsed.protocol!=='https:'||!parsed.hostname.endsWith('.r2.dev'))throw new ApiError(502,'میزبان فایل صوتی مورد تأیید نیست.');
+ let audioResponse;
+ try{
+  audioResponse=await fetch(parsed,{redirect:'error',signal:AbortSignal.timeout(45000)});
+ }catch{throw new ApiError(503,'دریافت فایل صوتی از سرویس انجام نشد.');}
+ if(!audioResponse.ok)throw new ApiError(502,'فایل صوتی ساخته شد اما دریافت آن ناموفق بود.');
+ return Buffer.from(await audioResponse.arrayBuffer());
+}
 export async function speechRoute(req,res){
  limit(req);
+ limitSpeech(req);
  await requireAIAccess(req);
- const key=String(process.env.AZURE_SPEECH_KEY||'').trim();
- const region=String(process.env.AZURE_SPEECH_REGION||'').trim().toLowerCase();
- if(!key||!/^[a-z0-9-]{2,40}$/.test(region))throw new ApiError(503,'صدای فارسی آنلاین هنوز به سرور وصل نشده است. کلید و منطقهٔ Azure Speech باید توسط مدیر سایت در تنظیمات امن سرور ثبت شوند.');
  const body=await input(req,26000);
  const spoken=typeof body.text==='string'?body.text.trim():'';
- if(!spoken||spoken.length>12000)throw new ApiError(400,'متن صوت باید بین ۱ تا ۱۲۰۰۰ نویسه باشد.');
+ if(!spoken||spoken.length>2000)throw new ApiError(400,'متن گفتار باید بین ۱ تا ۲۰۰۰ نویسه باشد.');
+ const voice=String(body.voice||'dilara');
+ if(!['dilara','farid'].includes(voice))throw new ApiError(400,'صدای انتخاب‌شده پشتیبانی نمی‌شود.');
+ const provider=String(process.env.SMARTCLASS_SPEECH_PROVIDER||'azure').trim().toLowerCase();
+ if(provider==='inworld'){
+  const audio=await inworldSpeech(spoken,voice);
+  return sendSpeechAudio(res,audio);
+ }
+ if(provider!=='azure')throw new ApiError(503,'ارائه‌دهندهٔ صدای فارسی در تنظیمات سرور معتبر نیست.');
+ const key=String(process.env.AZURE_SPEECH_KEY||'').trim();
+ const region=String(process.env.AZURE_SPEECH_REGION||'').trim().toLowerCase();
+ if(!key||!/^[a-z0-9-]{2,40}$/.test(region))throw new ApiError(503,'صدای فارسی آنلاین هنوز توسط مدیر سایت پیکربندی نشده است. مدیر باید Azure یا مسیر جایگزین Cloudflare را فعال کند.');
  const voices={'dilara':'fa-IR-DilaraNeural','farid':'fa-IR-FaridNeural'};
- const voice=voices[String(body.voice||'dilara')];
- if(!voice)throw new ApiError(400,'صدای انتخاب‌شده پشتیبانی نمی‌شود.');
- const ssml='<speak version="1.0" xml:lang="fa-IR"><voice name="'+voice+'">'+xmlEscape(spoken)+'</voice></speak>';
+ const voiceName=voices[voice];
+ const ssml='<speak version="1.0" xml:lang="fa-IR"><voice name="'+voiceName+'">'+xmlEscape(spoken)+'</voice></speak>';
  let response;
  try{
   response=await fetch('https://'+region+'.tts.speech.microsoft.com/cognitiveservices/v1',{
@@ -129,13 +208,7 @@ export async function speechRoute(req,res){
  }catch{throw new ApiError(503,'ارتباط با سرویس صدای فارسی برقرار نشد. اتصال و منطقهٔ سرویس را بررسی کن.');}
  if(!response.ok)throw new ApiError(response.status===429?429:response.status===401?503:502,response.status===429?'سهمیه یا محدودیت درخواست صدای آنلاین تکمیل شده است.':response.status===401?'کلید یا منطقهٔ Azure Speech معتبر نیست.':'سرویس صدای آنلاین نتوانست صوت را بسازد.');
  const audio=Buffer.from(await response.arrayBuffer());
- if(audio.length<100||audio.length>8*1024*1024)throw new ApiError(502,'فایل صوتی دریافت‌شده معتبر نیست.');
- res.setHeader('Cache-Control','no-store');
- res.setHeader('X-Content-Type-Options','nosniff');
- res.setHeader('Content-Type','audio/mpeg');
- res.setHeader('Content-Length',String(audio.length));
- res.statusCode=200;
- res.end(audio);
+ return sendSpeechAudio(res,audio);
 }
 export async function aiRoute(req,res,path){
  limit(req);
