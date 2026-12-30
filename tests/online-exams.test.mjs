@@ -302,7 +302,7 @@ test('weighted question points are applied to auto-score, manual grade, and fina
  }finally{state.db.close();}
 });
 
-test('integrity monitoring records only disclosed focus events for enabled exams',async()=>{
+test('integrity monitoring records only disclosed focus and connectivity events for enabled exams',async()=>{
  const state=setup();
  try{
   const base='/api/teacher-exams/'+examId;
@@ -315,14 +315,18 @@ test('integrity monitoring records only disclosed focus events for enabled exams
   assert.equal(first.status,202);assert.equal(first.data.accepted,1);
   const duplicate=await invoke(state.route,publicPath+'/integrity','POST',{type:'tab_hidden'},started.data.attemptToken);
   assert.equal(duplicate.status,202);assert.equal(duplicate.data.accepted,0);
+  const disconnected=await invoke(state.route,publicPath+'/integrity','POST',{type:'connection_lost'},started.data.attemptToken);
+  assert.equal(disconnected.status,202);assert.equal(disconnected.data.accepted,1);
+  const reconnected=await invoke(state.route,publicPath+'/integrity','POST',{type:'connection_restored'},started.data.attemptToken);
+  assert.equal(reconnected.status,202);assert.equal(reconnected.data.accepted,1);
   await assert.rejects(()=>invoke(state.route,publicPath+'/integrity','POST',{type:'screenshot'},started.data.attemptToken),error=>error&&error.status===400);
   const submitted=await invoke(state.route,publicPath+'/submit','POST',{answers:{'0':{type:'choice',choiceId:1},'1':'۴ + ۴ + ۴'}},started.data.attemptToken);
   assert.equal(submitted.status,200);
   const results=await invoke(state.route,base+'/results','GET',undefined,state.token);
-  assert.equal(results.data.results[0].integrity_events,1);
+  assert.equal(results.data.results[0].integrity_events,3);
   const detail=await invoke(state.route,base+'/results/'+results.data.results[0].id,'GET',undefined,state.token);
-  assert.equal(detail.data.submission.integrityEvents.length,1);
-  assert.equal(detail.data.submission.integrityEvents[0].event_type,'tab_hidden');
+  assert.equal(detail.data.submission.integrityEvents.length,3);
+  assert.deepEqual(detail.data.submission.integrityEvents.map(event=>event.event_type),['tab_hidden','connection_lost','connection_restored']);
  }finally{state.db.close();}
 });
 
