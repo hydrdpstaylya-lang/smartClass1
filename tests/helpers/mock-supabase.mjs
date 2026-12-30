@@ -6,15 +6,18 @@ import {createHash,randomBytes} from 'node:crypto';
 
 export const MOCK_URL='https://mock.supabase.co';
 const REV_TABLES=new Set(['sc_chat_profiles','sc_chats','sc_chat_members','sc_messages']);
-const KEYS={sc_users:['id'],sc_sessions:['token_hash'],sc_chat_profiles:['user_id'],sc_chats:['id'],sc_chat_members:['chat_id','user_id'],sc_messages:['id'],sc_chat_files:['path']};
+const KEYS={sc_users:['id'],sc_sessions:['token_hash'],sc_chat_profiles:['user_id'],sc_chats:['id'],sc_chat_members:['chat_id','user_id'],sc_messages:['id'],sc_chat_files:['path'],sc_live_rooms:['code'],sc_live_room_members:['room_code','user_id'],sc_live_room_messages:['id'],sc_live_room_boards:['room_code']};
 const DEFAULTS={
   sc_chat_profiles:{title:'',avatar:null,avatar_ver:0,last_seen:0},
   sc_chats:{name:'',sym:'',color:0,owner:null,pinned_msg:null,live:false},
   sc_chat_members:{role:'member',last_read:0,typing_until:0,pinned:false,muted:false,hidden_before:0},
   sc_messages:{kind:'text',edited:null,deleted:false},
   sc_chat_files:{chat_ids:[],name:'',mime:'',size:0},
+  sc_live_room_members:{role:'student'},
+  sc_live_room_messages:{body:'',created:0},
+  sc_live_room_boards:{revision:0,strokes:[],updated:0},
 };
-const CASCADE={sc_chats:[['sc_chat_members','chat_id'],['sc_messages','chat_id'],['sc_chat_files','chat_id']]};
+const CASCADE={sc_chats:[['sc_chat_members','chat_id'],['sc_messages','chat_id'],['sc_chat_files','chat_id']],sc_live_rooms:[['sc_live_room_members','room_code'],['sc_live_room_messages','room_code'],['sc_live_room_boards','room_code']]};
 
 export function createMock(){
   const tables=new Map(),objects=new Map(),tokens=new Map();let rev=0,serial=0;
@@ -43,7 +46,7 @@ export function createMock(){
     const rows=Array.isArray(body)?body:[body],out=[];
     for(const input of rows){
       const row={...(DEFAULTS[name]||{}),...structuredClone(input)};
-      if(name==='sc_users'&&row.id==null)row.id=++serial;
+      if((name==='sc_users'||name==='sc_live_room_messages')&&row.id==null)row.id=++serial;
       const t=T(name),k=keyOf(name,row),ex=t.find(r=>keyOf(name,r)===k);
       if(ex){
         if(prefer.includes('ignore-duplicates'))continue;

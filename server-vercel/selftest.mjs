@@ -6,4 +6,4 @@ function fakeReqRes(route,method='GET'){
 }
 test('health JSON responds without any external API configuration',async()=>{const{req,res}=fakeReqRes('health');await handler(req,res);assert.equal(res.statusCode,200);const data=JSON.parse(res.payload);assert.equal(data.ok,true);assert.equal(typeof data.ai,'boolean')});
 test('unknown API returns 404',async()=>{const{req,res}=fakeReqRes('not-real');await handler(req,res);assert.equal(res.statusCode,404)});
-test('school rooms are explicitly marked unsupported',async()=>{const{req,res}=fakeReqRes('rooms');await handler(req,res);assert.equal(res.statusCode,501)});
+test('live classrooms require a signed-in account',async()=>{const{req,res}=fakeReqRes('rooms','POST');await handler(req,res);assert.equal(res.statusCode,401);assert.match(JSON.parse(res.payload).error,/وارد حساب/)});
