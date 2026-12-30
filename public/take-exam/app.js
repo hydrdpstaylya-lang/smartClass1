@@ -348,7 +348,7 @@ async function requestScreenRecording() {
       if (!event.data || !event.data.size) return;
       state.recordingBytes += event.data.size;
       if (state.recordingBytes > state.recordingMaxBytes) {
-        setRecordingStatus('حجم ضبط به سقف ۵ مگابایت رسید؛ ضبط متوقف می‌شود و فایل فعلی بارگذاری خواهد شد.', true);
+        setRecordingStatus('حجم ضبط به سقف ' + fa(Math.round(state.recordingMaxBytes / 1024 / 1024)) + ' مگابایت رسید؛ ضبط متوقف می‌شود و فایل فعلی بارگذاری خواهد شد.', true);
         if (recorder.state === 'recording') recorder.stop();
         return;
       }
