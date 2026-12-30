@@ -13,6 +13,25 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="manifest" href="/manifest.webmanifest" />
 
+    <script>
+      (() => {
+        const canonicalHost = "smart-class1.vercel.app";
+        const host = window.location.hostname.toLowerCase();
+        const isVercelAlias = host.endsWith(".vercel.app") && host !== canonicalHost;
+        const isHostedMirror = host.endsWith(".pages.dev") || host.endsWith(".github.io");
+        if (!isVercelAlias && !isHostedMirror) return;
+
+        let path = window.location.pathname;
+        if (host.endsWith(".github.io")) {
+          path = path.replace(/^\/smartClass1(?=\/|$)/i, "") || "/";
+        }
+
+        window.location.replace(
+          "https://" + canonicalHost + path + window.location.search + window.location.hash
+        );
+      })();
+    </script>
+
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="fa_IR" />
     <meta property="og:site_name" content="اسمارت‌کلس | SmartClass Pro" />
