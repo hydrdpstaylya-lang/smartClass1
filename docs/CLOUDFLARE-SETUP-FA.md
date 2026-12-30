@@ -11,7 +11,8 @@
 3. مخزن `hydrdpstaylya-lang/smartClass1` را انتخاب کن.
 4. شاخهٔ Production را `main` قرار بده.
 5. Build command را `npm run build` و Build output directory را `dist` بگذار.
-6. پروژه را ایجاد و Deploy کن.
+6. فایل `.node-version` در مخزن، Node.js نسخهٔ ۲۴ را برای Build انتخاب می‌کند؛ نیازی به نصب محلی چیزی نیست.
+7. پروژه را ایجاد و Deploy کن.
 
 از این پس هر push موفق به شاخهٔ `main` به‌صورت خودکار برای Cloudflare Pages هم Build می‌شود.
 
