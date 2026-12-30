@@ -65,9 +65,11 @@ create table if not exists public.sc_exam_integrity_events(
  id uuid primary key,
  publication_id uuid not null references public.sc_exam_publications(id) on delete cascade,
  submission_id uuid not null references public.sc_exam_submissions(id) on delete cascade,
- event_type text not null check(event_type in ('tab_hidden','window_blur')),
+ event_type text not null check(event_type in ('tab_hidden','window_blur','connection_lost','connection_restored')),
  occurred_at bigint not null
 );
+alter table public.sc_exam_integrity_events drop constraint if exists sc_exam_integrity_events_event_type_check;
+alter table public.sc_exam_integrity_events add constraint sc_exam_integrity_events_event_type_check check(event_type in ('tab_hidden','window_blur','connection_lost','connection_restored'));
 create index if not exists sc_exam_integrity_submission on public.sc_exam_integrity_events(submission_id,occurred_at);
 create index if not exists sc_exam_integrity_publication on public.sc_exam_integrity_events(publication_id,occurred_at);
 
